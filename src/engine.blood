@@ -35,6 +35,8 @@ pub fn create_initial_save(seed: u64) -> SaveData {
     s.hero.hp = st.max_hp
     s.hero.mp = st.max_mp
     ensure_starter_quests(mut s)
+    roll_market_hot(mut s)
+    roll_shop_offers(mut s)
     s
 }
 
@@ -50,16 +52,35 @@ priv fn build_snapshot(eng: GameEngine) -> Snapshot {
     let s = eng.save
     let st = calc_stats(s)
     let mdef = monster_def(s.combat.monster_id)
+    let charge_pct: u32 = if s.combat.boss_charge_ms > 0u32 {
+        std.num.clamp((sub_sat(1200, s.combat.boss_charge_ms.to_u64()) * 100) / 1200, 0, 100).to_u32()
+    } else {
+        0u32
+    }
+    let m_name = if !s.combat.monster_alive {
+        ""
+    } else if s.combat.monster_variant == VARIANT_MIMIC {
+        "Mimique Doré"
+    } else if s.combat.monster_variant == VARIANT_ELITE {
+        "Élite ${mdef.name}"
+    } else {
+        mdef.name
+    }
     let mv = MonsterView {
         alive: s.combat.monster_alive,
         id: s.combat.monster_id,
-        name: if s.combat.monster_alive { mdef.name } else { "" },
+        name: m_name,
         is_boss: s.combat.monster_is_boss,
+        variant: s.combat.monster_variant,
+        affix_name: affix_name(s.combat.monster_affix),
         hp: s.combat.monster_hp,
         max_hp: s.combat.monster_max_hp,
         burn: s.combat.monster_burn_ms > 0u32,
         slow: s.combat.monster_slow_ms > 0u32,
         stun: s.combat.monster_stun_ms > 0u32,
+        shatter: s.combat.monster_shatter_ms > 0u32,
+        charge_pct: charge_pct,
+        flee_rem_ms: s.combat.monster_flee_ms,
     }
 
     let hotbar: Vec<HotbarView> = []
@@ -69,17 +90,18 @@ priv fn build_snapshot(eng: GameEngine) -> Snapshot {
             let def = spell_def(sid)
             let sp = s.spells[sid.to_u64()]
             let cd_tot = std.num.max(mul_bps(def.cooldown_ms.to_u64(), st.cd_bps), 800).to_u32()
+            let mp_cost = std.num.max(mul_bps(def.mp_cost, st.mp_cost_bps), 1)
             let auto_c = if i < s.hotbar_auto.len() { s.hotbar_auto[i] } else { true }
             hotbar.push(HotbarView {
                 slot: i.to_u32(),
                 spell_id: sid,
                 name: def.name,
                 rank: sp.rank,
-                mp_cost: def.mp_cost,
+                mp_cost: mp_cost,
                 cd_rem_ms: sp.cooldown_ms,
                 cd_total_ms: cd_tot,
                 auto_cast: auto_c,
-                ready: sp.rank > 0u32 && sp.cooldown_ms == 0u32 && s.hero.mp >= def.mp_cost,
+                ready: sp.rank > 0u32 && sp.cooldown_ms == 0u32 && s.hero.mp >= mp_cost,
             })
         } else {
             hotbar.push(HotbarView {
@@ -112,7 +134,9 @@ priv fn build_snapshot(eng: GameEngine) -> Snapshot {
         let mid = i.to_u32()
         let md = mat_def(mid)
         let qty = if i < s.materials.len() { s.materials[i] } else { 0 }
-        let unit = std.num.max(mul_bps(md.sell_price, st.sell_bps), 1)
+        let hot = is_hot_mat(s, mid)
+        let base_unit = std.num.max(mul_bps(md.sell_price, st.sell_bps), 1)
+        let unit = if hot { std.num.max(mul_bps(base_unit, 15_000), 1) } else { base_unit }
         mats.push(MatView {
             id: mid,
             name: md.name,
@@ -120,6 +144,7 @@ priv fn build_snapshot(eng: GameEngine) -> Snapshot {
             tier: md.tier,
             qty: qty,
             sell_price: unit,
+            hot: hot,
             zone_hint: md.zone_hint,
         })
     }
@@ -137,6 +162,8 @@ priv fn build_snapshot(eng: GameEngine) -> Snapshot {
             if s.hotbar[h] == sid { h_slot = h.to_i32() }
         }
         let cd_tot = std.num.max(mul_bps(def.cooldown_ms.to_u64(), st.cd_bps), 800).to_u32()
+        let mp_cost = std.num.max(mul_bps(def.mp_cost, st.mp_cost_bps), 1)
+        let p_pct = mul_bps(def.power_pct * 100, 10_000 + (sub_sat(sp.rank.to_u64(), 1) * 2400)) / 100
         spells.push(SpellView {
             id: sid,
             name: def.name,
@@ -145,7 +172,7 @@ priv fn build_snapshot(eng: GameEngine) -> Snapshot {
             unlock_level: def.unlock_level,
             rank: sp.rank,
             max_rank: 5u32,
-            mp_cost: def.mp_cost,
+            mp_cost: mp_cost,
             cooldown_ms: cd_tot,
             cd_rem_ms: sp.cooldown_ms,
             learn_gold: l_gold,
@@ -153,7 +180,7 @@ priv fn build_snapshot(eng: GameEngine) -> Snapshot {
             learn_mat_qty: l_qty,
             tower_req: def.tower_req,
             hotbar_slot: h_slot,
-            power_pct: mul_bps(def.power_pct * 100, 10_000 + (sub_sat(sp.rank.to_u64(), 1) * 2400)) / 100,
+            power_pct: if def.is_heal || def.is_shield { p_pct } else { mul_bps(p_pct, st.spell_dmg_bps) },
         })
     }
 
@@ -199,12 +226,17 @@ priv fn build_snapshot(eng: GameEngine) -> Snapshot {
     for i in 1..PET_COUNT {
         let pid = i.to_u32()
         let req = pet_unlock_mat(pid)
+        let plvl = if i < s.hero.pet_levels.len() { std.num.max(s.hero.pet_levels[i].to_u64(), 1).to_u32() } else { 1u32 }
+        let pxp = if i < s.hero.pet_xp.len() { s.hero.pet_xp[i] } else { 0 }
         pets.push(PetView {
             id: pid,
             name: pet_name(pid),
             desc: pet_desc(pid),
             unlocked: s.hero.unlocked_pets[i],
             active: s.hero.active_pet == pid,
+            level: plvl,
+            xp: pxp,
+            xp_next: pet_xp_for_level(plvl),
             unlock_gold: pet_unlock_gold(pid),
             unlock_mat_id: req.mat_id,
             unlock_mat_qty: req.qty,
@@ -221,6 +253,73 @@ priv fn build_snapshot(eng: GameEngine) -> Snapshot {
             qty: s.potions[i],
             brew_gold: potion_brew_gold(pid),
             reqs: potion_brew_reqs(pid),
+        })
+    }
+
+    let gems: Vec<GemView> = []
+    for i in 1..GEM_COUNT {
+        let gid = i.to_u32()
+        gems.push(GemView {
+            id: gid,
+            name: gem_name(gid),
+            desc: gem_desc(gid),
+            gold: gem_socket_gold(gid),
+            reqs: gem_socket_reqs(gid),
+        })
+    }
+
+    let transmutes: Vec<TransmuteView> = []
+    for i in 0..TRANSMUTE_COUNT {
+        let tid = i.to_u32()
+        transmutes.push(TransmuteView {
+            id: tid,
+            from_mat: transmute_from_mat(tid),
+            from_qty: transmute_from_qty(tid),
+            to_mat: transmute_to_mat(tid),
+            to_qty: transmute_to_qty(tid),
+            gold: transmute_gold(tid),
+        })
+    }
+
+    let talents: Vec<TalentView> = []
+    for i in 0..TALENT_COUNT {
+        let tid = i.to_u32()
+        let rk = if i < s.hero.talents.len() { s.hero.talents[i] } else { 0u32 }
+        talents.push(TalentView {
+            id: tid,
+            name: talent_name(tid),
+            branch: talent_branch(tid),
+            desc: talent_desc(tid),
+            rank: rk,
+            max_rank: 5u32,
+        })
+    }
+
+    let relics: Vec<RelicView> = []
+    for i in 0..RELIC_COUNT {
+        let rid = i.to_u32()
+        let rk = if i < s.hero.relics.len() { s.hero.relics[i] } else { 0u32 }
+        relics.push(RelicView {
+            id: rid,
+            name: relic_name(rid),
+            desc: relic_desc(rid),
+            rank: rk,
+            max_rank: relic_max_rank(rid),
+            cost_shards: relic_cost_shards(rid, rk),
+        })
+    }
+
+    let achievements: Vec<AchievementView> = []
+    for i in 0..ACH_COUNT {
+        let aid = i.to_u32()
+        let unl = if i < s.hero.achievements.len() { s.hero.achievements[i] } else { false }
+        achievements.push(AchievementView {
+            id: aid,
+            name: ach_name(aid),
+            desc: ach_desc(aid),
+            progress: ach_progress(s, aid),
+            goal: ach_goal(aid),
+            unlocked: unl,
         })
     }
 
@@ -249,6 +348,7 @@ priv fn build_snapshot(eng: GameEngine) -> Snapshot {
 
     let asc_gain = calc_ascension_gain(s)
     Snapshot {
+        version: 2u32,
         hero_name: s.hero.name.clone(),
         level: s.hero.level,
         xp: s.hero.xp,
@@ -262,28 +362,56 @@ priv fn build_snapshot(eng: GameEngine) -> Snapshot {
         forge_level: s.hero.forge_level,
         forge_xp: s.hero.forge_xp,
         forge_xp_next: forge_xp_for_level(s.hero.forge_level),
+        forge_pity: s.hero.forge_pity,
+        attr_points: s.hero.attr_points,
+        attr_str: s.hero.attr_str,
+        attr_int: s.hero.attr_int,
+        attr_agi: s.hero.attr_agi,
+        attr_vit: s.hero.attr_vit,
+        talent_points: s.hero.talent_points,
         ascension_count: s.hero.ascension_count,
         ascension_shards: s.hero.ascension_shards,
+        lifetime_shards: std.num.max(s.hero.lifetime_shards, s.hero.ascension_shards),
         ascension_gain: asc_gain,
         can_ascend: asc_gain > 0,
         total_kills: s.hero.total_kills,
         total_bosses: s.hero.total_bosses,
+        total_elites: s.hero.total_elites,
+        total_reactions: s.hero.total_reactions,
+        total_legendaries: s.hero.total_legendaries,
         total_crafted: s.hero.total_crafted,
         total_gold_earned: s.hero.total_gold_earned,
         total_spells_cast: s.hero.total_spells_cast,
         in_village: s.combat.in_village,
+        in_rift: s.combat.in_rift,
+        rift_floor: s.combat.rift_floor,
+        max_rift_floor: s.hero.max_rift_floor,
+        rift_unlocked: rift_unlocked(s),
+        rift_timer_ms: s.combat.rift_timer_ms,
+        stance: s.combat.stance,
         zone_id: s.combat.zone_id,
         last_zone_id: s.combat.last_zone_id,
         wave: s.combat.wave,
         combo_count: s.combat.combo_count,
+        kill_streak: s.combat.kill_streak,
+        dps: eng.dps,
+        gold_per_min: eng.gold_per_min,
+        xp_per_min: eng.xp_per_min,
         auto_boss: s.combat.auto_boss,
         auto_retreat: s.combat.auto_retreat,
         auto_sell_common: s.combat.auto_sell_common,
+        auto_salvage: s.combat.auto_salvage,
         auto_cast_all: s.combat.auto_cast_all,
         fury_rem_ms: s.buffs.fury_ms,
         fortune_rem_ms: s.buffs.fortune_ms,
         aegis_rem_ms: s.buffs.aegis_ms,
+        feast_rem_ms: s.buffs.feast_ms,
         active_pet: s.hero.active_pet,
+        market_hot_a: s.village.market_hot_a,
+        market_hot_b: s.village.market_hot_b,
+        market_timer_ms: s.village.market_timer_ms,
+        shop_timer_ms: s.village.shop_timer_ms,
+        feast_cost_gold: feast_cost_gold(s),
         stats: st,
         monster: mv,
         hotbar: move hotbar,
@@ -295,6 +423,13 @@ priv fn build_snapshot(eng: GameEngine) -> Snapshot {
         zones: move zones,
         pets: move pets,
         potions: move potions,
+        gems: move gems,
+        transmutes: move transmutes,
+        talents: move talents,
+        relics: move relics,
+        achievements: move achievements,
+        shop_offers: s.village.shop_offers.clone(),
+        expeditions: s.village.expeditions.clone(),
         quests: s.quests.clone(),
         bestiary: move bestiary,
         sets: move sets,
@@ -366,14 +501,35 @@ pub fn dispatch_command(mut eng: GameEngine, bytes: [u8]) -> u32 {
         "enhance" => enhance_equipment(mut eng, cmd.a),
         "reforge" => reforge_equipment(mut eng, cmd.a, cmd.b.to_u32()),
         "salvage" => salvage_equipment(mut eng, cmd.a),
+        "salvage_all" => salvage_all_unlocked(mut eng),
         "equip" => equip_item(mut eng, cmd.a),
+        "equip_best" => equip_best_gear(mut eng),
         "unequip" => unequip_slot(mut eng, cmd.a.to_u32()),
         "lock_item" => toggle_lock_item(mut eng, cmd.a),
+        "socket_gem" => socket_gem(mut eng, cmd.a, cmd.b.to_u32()),
+        "transmute" => transmute_material(mut eng, cmd.a.to_u32()),
         "upgrade_building" => upgrade_building(mut eng, cmd.a.to_u32()),
         "brew_potion" => brew_potion(mut eng, cmd.a.to_u32()),
         "use_potion" => use_potion(mut eng, cmd.a.to_u32()),
+        "buy_shop" => buy_shop_offer(mut eng, cmd.a),
+        "refresh_shop" => refresh_shop(mut eng),
+        "buy_feast" => buy_tavern_feast(mut eng),
         "claim_quest" => claim_quest(mut eng, cmd.a),
         "select_pet" => unlock_or_select_pet(mut eng, cmd.a.to_u32()),
+        "start_expedition" => start_expedition(mut eng, cmd.a, cmd.b.to_u32(), cmd.flag),
+        "claim_expedition" => claim_expedition(mut eng, cmd.a),
+        "enter_rift" => enter_rift(mut eng, cmd.a.to_u32()),
+        "alloc_attr" => allocate_attribute(mut eng, cmd.a.to_u32(), std.num.max(cmd.b, 1)),
+        "reset_attrs" => reset_attributes(mut eng),
+        "upgrade_talent" => upgrade_talent(mut eng, cmd.a.to_u32()),
+        "reset_talents" => reset_talents(mut eng),
+        "set_stance" => {
+            let st_id = std.num.clamp(cmd.a, 0, 2).to_u32()
+            eng.save.combat.stance = st_id
+            set_msg(mut eng, "Posture : ${stance_name(st_id)} (${stance_desc(st_id)})")
+            true
+        }
+        "buy_relic" => buy_relic(mut eng, cmd.a.to_u32()),
         "ascend" => perform_ascension(mut eng),
         "toggle_auto_boss" => {
             eng.save.combat.auto_boss = !eng.save.combat.auto_boss
@@ -387,6 +543,11 @@ pub fn dispatch_command(mut eng: GameEngine, bytes: [u8]) -> u32 {
         }
         "toggle_auto_sell" => {
             eng.save.combat.auto_sell_common = !eng.save.combat.auto_sell_common
+            eng.dirty = true
+            true
+        }
+        "toggle_auto_salvage" => {
+            eng.save.combat.auto_salvage = !eng.save.combat.auto_salvage
             eng.dirty = true
             true
         }
@@ -406,6 +567,9 @@ pub fn dispatch_command(mut eng: GameEngine, bytes: [u8]) -> u32 {
             eng.events.clear()
             eng.offline = OfflineSummary { active: false }
             eng.last_crafted = .None
+            eng.dps = 0
+            eng.gold_per_min = 0
+            eng.xp_per_min = 0
             set_msg(mut eng, "Nouvelle chronique commencée à Valbrume !")
             true
         }
@@ -427,6 +591,11 @@ pub fn pack_render_state(eng: GameEngine, mut out: [f32]) -> u32 {
     let mp_pct = if st.max_mp > 0 { s.hero.mp.to_f32() / st.max_mp.to_f32() } else { 0.0f32 }
     let sh_pct = if st.max_hp > 0 { std.f32.min(s.buffs.shield_hp.to_f32() / st.max_hp.to_f32(), 1.0f32) } else { 0.0f32 }
     let m_hp_pct = if s.combat.monster_max_hp > 0 { s.combat.monster_hp.to_f32() / s.combat.monster_max_hp.to_f32() } else { 0.0f32 }
+    let boss_charge_pct = if s.combat.boss_charge_ms > 0u32 {
+        std.f32.min((1200.0f32 - s.combat.boss_charge_ms.to_f32()) / 1200.0f32, 1.0f32)
+    } else {
+        0.0f32
+    }
 
     out[0] = (s.time_ms.to_f32()) * 0.001f32
     out[1] = if s.combat.in_village { 1.0f32 } else { 0.0f32 }
@@ -467,7 +636,12 @@ pub fn pack_render_state(eng: GameEngine, mut out: [f32]) -> u32 {
     out[33] = s.hero.level.to_f32()
     out[34] = s.combat.phase.to_f32()
     out[35] = s.hero.ascension_shards.to_f32()
-    for i in 36..RENDER_FLOAT_COUNT {
+    out[36] = s.combat.monster_variant.to_f32()
+    out[37] = boss_charge_pct
+    out[38] = if s.combat.in_rift { 1.0f32 } else { 0.0f32 }
+    out[39] = s.combat.stance.to_f32()
+    out[40] = s.combat.kill_streak.to_f32()
+    for i in 41..RENDER_FLOAT_COUNT {
         out[i] = 0.0f32
     }
     RENDER_FLOAT_COUNT.to_u32()

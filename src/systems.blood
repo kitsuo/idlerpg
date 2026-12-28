@@ -1,0 +1,664 @@
+namespace valbrume
+
+// === Score d'équipement & gestion rapide du sac ===
+
+pub fn compute_item_score(it: EquipmentItem) -> u64 {
+    let sc = enhance_scale_bps(it.enhance_level)
+    let base = (mul_bps(it.atk, sc) * 4)
+        + (mul_bps(it.mag, sc) * 4)
+        + (mul_bps(it.def, sc) * 3)
+        + (mul_bps(it.hp, sc) / 2)
+        + (mul_bps(it.mp, sc) / 2)
+        + (it.crit_bps / 25)
+        + (it.speed_bps / 35)
+        + (it.gold_bps / 60)
+        + (it.loot_bps / 55)
+        + (it.lifesteal_bps / 25)
+        + (it.mp_regen * 18)
+        + (it.cd_bps / 30)
+    let gem_bonus: u64 = if it.socket_gem != GEM_NONE { 45 } else { 0 }
+    let mw_bonus: u64 = if it.masterwork { base / 5 } else { 0 }
+    std.num.max(base + gem_bonus + mw_bonus, 1)
+}
+
+pub fn equip_best_gear(mut eng: GameEngine) -> bool {
+    let changed: u64 = 0
+    for slot in 0..SLOT_COUNT {
+        let cur_id = eng.save.hero.equipped_ids[slot]
+        let cur_score: u64 = 0
+        let cur_opt = find_item_index(eng.save.inventory, cur_id)
+        if cur_opt is .Some(ci) {
+            cur_score = compute_item_score(eng.save.inventory[ci])
+        }
+        let best_id = cur_id
+        let best_score = cur_score
+        for i in 0..eng.save.inventory.len() {
+            let it = eng.save.inventory[i].clone()
+            if it.slot.to_u64() != slot { continue }
+            let sc = compute_item_score(it)
+            if sc > best_score {
+                best_score = sc
+                best_id = it.id
+            }
+        }
+        if best_id != cur_id {
+            eng.save.hero.equipped_ids[slot] = best_id
+            changed += 1
+        }
+    }
+    if changed == 0 {
+        set_msg(mut eng, "Vous portez déjà votre meilleur équipement.")
+        return false
+    }
+    let st = calc_stats(eng.save)
+    if eng.save.hero.hp > st.max_hp { eng.save.hero.hp = st.max_hp }
+    if eng.save.hero.mp > st.max_mp { eng.save.hero.mp = st.max_mp }
+    push_event(mut eng, FX_UPGRADE, changed, false, 0u32, 0u32, "$changed pièce(s) équipée(s)")
+    set_msg(mut eng, "Équipement optimisé : $changed amélioration(s) équipée(s) !")
+    true
+}
+
+pub fn salvage_all_unlocked(mut eng: GameEngine) -> bool {
+    let kept: Vec<EquipmentItem> = []
+    let ess_total: u64 = 0
+    let gold_total: u64 = 0
+    let count: u64 = 0
+    for i in 0..eng.save.inventory.len() {
+        let it = eng.save.inventory[i].clone()
+        if is_item_equipped(eng.save, it.id) || it.locked {
+            kept.push(move it)
+        } else {
+            let ess = 1 + it.rarity.to_u64() + (it.tier.to_u64() / 2)
+            let mat_back = tier_primary_mat(it.tier)
+            let qty_back = 1 + (it.tier.to_u64() / 2)
+            ess_total += ess
+            if mat_back.to_u64() < eng.save.materials.len() {
+                eng.save.materials[mat_back.to_u64()] += qty_back
+            }
+            gold_total += it.sell_value / 2
+            count += 1
+        }
+    }
+    if count == 0 {
+        set_msg(mut eng, "Aucun objet déverrouillé à recycler.")
+        return false
+    }
+    eng.save.inventory = move kept
+    eng.save.materials[MAT_ARCANE_ESSENCE.to_u64()] += ess_total
+    eng.save.hero.gold += gold_total
+    eng.save.hero.total_gold_earned += gold_total
+    push_event(mut eng, FX_SELL, gold_total, count >= 4, 0u32, 1u32, "+$ess_total Ess.")
+    set_msg(mut eng, "Recyclé $count objet(s) : +$ess_total Ess., +$gold_total Or.")
+    true
+}
+
+// === Attributs & Talents ===
+
+pub fn allocate_attribute(mut eng: GameEngine, attr_id: u32, count: u64) -> bool {
+    if count == 0 || eng.save.hero.attr_points == 0 {
+        set_msg(mut eng, "Aucun point d'attribut disponible.")
+        return false
+    }
+    let spend = std.num.min(count, eng.save.hero.attr_points)
+    match attr_id {
+        0u32 => eng.save.hero.attr_str += spend,
+        1u32 => eng.save.hero.attr_int += spend,
+        2u32 => eng.save.hero.attr_agi += spend,
+        3u32 => eng.save.hero.attr_vit += spend,
+        _ => {
+            set_msg(mut eng, "Attribut inconnu.")
+            return false
+        }
+    }
+    eng.save.hero.attr_points = sub_sat(eng.save.hero.attr_points, spend)
+    let st = calc_stats(eng.save)
+    if attr_id == 3u32 {
+        eng.save.hero.hp = std.num.min(eng.save.hero.hp + (spend * 22), st.max_hp)
+    } else if attr_id == 1u32 {
+        eng.save.hero.mp = std.num.min(eng.save.hero.mp + (spend * 10), st.max_mp)
+    }
+    let label = match attr_id {
+        0u32 => "FOR",
+        1u32 => "INT",
+        2u32 => "AGI",
+        _ => "VIT",
+    }
+    set_msg(mut eng, "+$spend $label attribué(s).")
+    true
+}
+
+pub fn reset_attributes(mut eng: GameEngine) -> bool {
+    if !eng.save.combat.in_village {
+        set_msg(mut eng, "Retournez à Valbrume pour réinitialiser vos attributs.")
+        return false
+    }
+    let total = eng.save.hero.attr_str + eng.save.hero.attr_int + eng.save.hero.attr_agi + eng.save.hero.attr_vit
+    if total == 0 {
+        set_msg(mut eng, "Aucun attribut à réinitialiser.")
+        return false
+    }
+    let fee = if eng.save.hero.level <= 10 { 0 } else { std.num.min(total * 12, 400) }
+    if eng.save.hero.gold < fee {
+        set_msg(mut eng, "Or insuffisant ($fee Or requis).")
+        return false
+    }
+    eng.save.hero.gold = sub_sat(eng.save.hero.gold, fee)
+    eng.save.hero.attr_points += total
+    eng.save.hero.attr_str = 0
+    eng.save.hero.attr_int = 0
+    eng.save.hero.attr_agi = 0
+    eng.save.hero.attr_vit = 0
+    let st = calc_stats(eng.save)
+    if eng.save.hero.hp > st.max_hp { eng.save.hero.hp = st.max_hp }
+    if eng.save.hero.mp > st.max_mp { eng.save.hero.mp = st.max_mp }
+    set_msg(mut eng, "Attributs réinitialisés (+$total points rendus).")
+    true
+}
+
+pub fn upgrade_talent(mut eng: GameEngine, talent_id: u32) -> bool {
+    let idx = talent_id.to_u64()
+    if idx >= TALENT_COUNT || idx >= eng.save.hero.talents.len() {
+        set_msg(mut eng, "Talent inconnu.")
+        return false
+    }
+    if eng.save.hero.talent_points == 0 {
+        set_msg(mut eng, "Aucun point de talent disponible (1 tous les 2 niveaux).")
+        return false
+    }
+    if eng.save.hero.talents[idx] >= 5u32 {
+        set_msg(mut eng, "${talent_name(talent_id)} est déjà au Rang 5.")
+        return false
+    }
+    eng.save.hero.talents[idx] += 1u32
+    eng.save.hero.talent_points = sub_sat(eng.save.hero.talent_points, 1)
+    let nr = eng.save.hero.talents[idx]
+    push_event(mut eng, FX_UPGRADE, nr.to_u64(), false, talent_id, 2u32, "${talent_name(talent_id)} Rg.$nr")
+    set_msg(mut eng, "Talent : ${talent_name(talent_id)} Rang $nr !")
+    true
+}
+
+pub fn reset_talents(mut eng: GameEngine) -> bool {
+    if !eng.save.combat.in_village {
+        set_msg(mut eng, "Retournez à Valbrume pour réinitialiser vos talents.")
+        return false
+    }
+    let total: u64 = 0
+    for i in 0..eng.save.hero.talents.len() {
+        total += eng.save.hero.talents[i].to_u64()
+    }
+    if total == 0 {
+        set_msg(mut eng, "Aucun talent à réinitialiser.")
+        return false
+    }
+    let fee = if eng.save.hero.level <= 12 { 0 } else { std.num.min(total * 45, 800) }
+    if eng.save.hero.gold < fee {
+        set_msg(mut eng, "Or insuffisant ($fee Or requis).")
+        return false
+    }
+    eng.save.hero.gold = sub_sat(eng.save.hero.gold, fee)
+    for i in 0..eng.save.hero.talents.len() {
+        eng.save.hero.talents[i] = 0u32
+    }
+    eng.save.hero.talent_points += total
+    set_msg(mut eng, "Talents réinitialisés (+$total points rendus).")
+    true
+}
+
+// === Sertissage de gemmes & Transmutation alchimique ===
+
+pub fn socket_gem(mut eng: GameEngine, item_id: u64, gem_id: u32) -> bool {
+    if !eng.save.combat.in_village {
+        set_msg(mut eng, "Retournez à Valbrume pour sertir une gemme.")
+        return false
+    }
+    if gem_id == GEM_NONE || gem_id.to_u64() >= GEM_COUNT {
+        set_msg(mut eng, "Gemme invalide.")
+        return false
+    }
+    let idx_opt = find_item_index(eng.save.inventory, item_id)
+    let .Some(idx) = idx_opt else {
+        set_msg(mut eng, "Équipement introuvable.")
+        return false
+    }
+    let gold = gem_socket_gold(gem_id)
+    let reqs = gem_socket_reqs(gem_id)
+    if !has_reqs(eng.save, gold, reqs) {
+        set_msg(mut eng, "Or ou matériaux insuffisants pour ${gem_name(gem_id)}.")
+        return false
+    }
+    spend_reqs(mut eng.save, gold, reqs)
+    eng.save.inventory[idx].socket_gem = gem_id
+    let new_score = compute_item_score(eng.save.inventory[idx].clone())
+    eng.save.inventory[idx].score = new_score
+    let nm = eng.save.inventory[idx].name.clone()
+    push_event(mut eng, FX_UPGRADE, gem_id.to_u64(), true, gem_id, 4u32, gem_name(gem_id))
+    set_msg(mut eng, "${gem_name(gem_id)} sertie sur $nm !")
+    true
+}
+
+pub fn transmute_material(mut eng: GameEngine, recipe_id: u32) -> bool {
+    if !eng.save.combat.in_village {
+        set_msg(mut eng, "Retournez à Valbrume pour transmuter.")
+        return false
+    }
+    if recipe_id.to_u64() >= TRANSMUTE_COUNT {
+        set_msg(mut eng, "Recette d'alchimie invalide.")
+        return false
+    }
+    let f_mat = transmute_from_mat(recipe_id)
+    let f_qty = transmute_from_qty(recipe_id)
+    let t_mat = transmute_to_mat(recipe_id)
+    let t_qty = transmute_to_qty(recipe_id)
+    let gold = transmute_gold(recipe_id)
+    let reqs: Vec<MatReq> = [MatReq { mat_id: f_mat, qty: f_qty }]
+    if !has_reqs(eng.save, gold, reqs) {
+        set_msg(mut eng, "Or ou matériaux insuffisants pour la transmutation.")
+        return false
+    }
+    spend_reqs(mut eng.save, gold, reqs)
+    eng.save.materials[t_mat.to_u64()] += t_qty
+    push_event(mut eng, FX_CRAFT, t_qty, false, t_mat, 1u32, "+$t_qty ${mat_def(t_mat).name}")
+    set_msg(mut eng, "Transmuté : +$t_qty× ${mat_def(t_mat).name} !")
+    true
+}
+
+// === Marché (Demande du jour), Marchand Itinérant & Banquet ===
+
+pub fn roll_market_hot(mut s: SaveData) {
+    let a = s.rng.range_u64(0, MAT_COUNT - 1).to_u32()
+    let b = s.rng.range_u64(0, MAT_COUNT - 1).to_u32()
+    if b == a {
+        b = ((a.to_u64() + 3) % MAT_COUNT).to_u32()
+    }
+    s.village.market_hot_a = a
+    s.village.market_hot_b = b
+    s.village.market_timer_ms = 180_000u32
+}
+
+pub fn roll_shop_offers(mut s: SaveData) {
+    let z = std.num.clamp(s.hero.best_zone.to_u64(), 1, 5)
+    let offers: Vec<ShopOffer> = []
+
+    // Offre 1 : Lot de matériaux rares / catalyseur adapté à la progression
+    let mat_pool: u32 = match z {
+        1 => if s.rng.chance_bps(5000) { MAT_IRON_ORE } else { MAT_EMBER_HEART },
+        2 => if s.rng.chance_bps(5000) { MAT_RUNIC_SHARD } else { MAT_FROST_CORE },
+        3 => if s.rng.chance_bps(5000) { MAT_MIST_CRYSTAL } else { MAT_SHADOW_CLOTH },
+        4 => if s.rng.chance_bps(5000) { MAT_MITHRIL_ORE } else { MAT_SOLAR_SEAL },
+        _ => if s.rng.chance_bps(5000) { MAT_DRAGON_SCALE } else { MAT_DRACONIUM_INGOT },
+    }
+    let m_qty: u64 = if z <= 2 { 2 } else { 3 }
+    let m_price = std.num.max(mat_def(mat_pool).sell_price * m_qty * 3, 55)
+    offers.push(ShopOffer {
+        kind: SHOP_MAT,
+        item_id: mat_pool,
+        qty: m_qty,
+        price_gold: m_price,
+        label: "${m_qty}× ${mat_def(mat_pool).name}",
+        sold: false,
+    })
+
+    // Offre 2 : Lot d'élixirs (Furie ou Fortune)
+    let pot_id: u32 = if s.rng.chance_bps(5000) { POTION_FURY } else { POTION_FORTUNE }
+    let p_qty: u64 = 2
+    let p_price = 65 + (z * 35)
+    offers.push(ShopOffer {
+        kind: SHOP_POTION,
+        item_id: pot_id,
+        qty: p_qty,
+        price_gold: p_price,
+        label: "${p_qty}× ${potion_name(pot_id)}",
+        sold: false,
+    })
+
+    // Offre 3 : Coffre mystère Épique/Légendaire
+    let tier = std.num.clamp(z, 1, 5).to_u32()
+    let c_price = 140 + (z * z * 85)
+    offers.push(ShopOffer {
+        kind: SHOP_GEAR_CHEST,
+        item_id: tier,
+        qty: 1,
+        price_gold: c_price,
+        label: "Coffre ${tier_name(tier)} (Épique+)",
+        sold: false,
+    })
+
+    s.village.shop_offers = move offers
+    s.village.shop_timer_ms = 300_000u32
+}
+
+pub fn buy_shop_offer(mut eng: GameEngine, offer_idx: u64) -> bool {
+    if !eng.save.combat.in_village {
+        set_msg(mut eng, "Retournez à Valbrume pour acheter au Marchand.")
+        return false
+    }
+    if offer_idx >= eng.save.village.shop_offers.len() {
+        set_msg(mut eng, "Offre introuvable.")
+        return false
+    }
+    if eng.save.village.shop_offers[offer_idx].sold {
+        set_msg(mut eng, "Offre déjà achetée.")
+        return false
+    }
+    let offer = eng.save.village.shop_offers[offer_idx].clone()
+    if eng.save.hero.gold < offer.price_gold {
+        set_msg(mut eng, "Or insuffisant (${offer.price_gold} Or requis).")
+        return false
+    }
+    if offer.kind == SHOP_GEAR_CHEST && eng.save.inventory.len() >= MAX_INVENTORY {
+        set_msg(mut eng, "Votre sac d'équipement est plein ($MAX_INVENTORY max).")
+        return false
+    }
+    eng.save.hero.gold = sub_sat(eng.save.hero.gold, offer.price_gold)
+    eng.save.village.shop_offers[offer_idx].sold = true
+
+    if offer.kind == SHOP_MAT {
+        let midx = offer.item_id.to_u64()
+        if midx < eng.save.materials.len() {
+            eng.save.materials[midx] += offer.qty
+        }
+        push_event(mut eng, FX_LOOT, offer.qty, false, offer.item_id, 2u32, offer.label)
+        set_msg(mut eng, "Acheté : ${offer.label} !")
+    } else if offer.kind == SHOP_POTION {
+        let pidx = offer.item_id.to_u64()
+        if pidx < eng.save.potions.len() {
+            eng.save.potions[pidx] += offer.qty
+        }
+        push_event(mut eng, FX_POTION, offer.qty, false, offer.item_id, 2u32, offer.label)
+        set_msg(mut eng, "Acheté : ${offer.label} !")
+    } else {
+        let slot = eng.save.rng.range_u64(0, 5).to_u32()
+        let wk = eng.save.rng.range_u64(0, 4).to_u32()
+        let cat = eng.save.rng.range_u64(1, 5).to_u32()
+        let rar = if eng.save.rng.chance_bps(2200) { RARITY_LEGENDARY } else { RARITY_EPIC }
+        let iid = eng.save.next_item_id
+        eng.save.next_item_id += 1
+        let item = build_equipment_item(mut eng.save.rng, iid, slot, wk, offer.item_id, rar, cat)
+        item.score = compute_item_score(item)
+        if rar == RARITY_LEGENDARY { eng.save.hero.total_legendaries += 1 }
+        let nm = item.name.clone()
+        eng.last_crafted = .Some(item.clone())
+        eng.save.inventory.push(move item)
+        push_event(mut eng, FX_CRAFT, rar.to_u64(), true, 0u32, rar, "Coffre : $nm")
+        set_msg(mut eng, "Coffre ouvert : $nm (${rarity_name(rar)}) !")
+    }
+    check_achievements(mut eng)
+    true
+}
+
+pub fn refresh_shop(mut eng: GameEngine) -> bool {
+    if !eng.save.combat.in_village {
+        set_msg(mut eng, "Retournez à Valbrume pour renouveler le Marchand.")
+        return false
+    }
+    let fee = 40 + (eng.save.hero.best_zone.to_u64() * 45)
+    if eng.save.hero.gold < fee {
+        set_msg(mut eng, "Or insuffisant ($fee Or requis).")
+        return false
+    }
+    eng.save.hero.gold = sub_sat(eng.save.hero.gold, fee)
+    roll_shop_offers(mut eng.save)
+    set_msg(mut eng, "Étalage du Marchand renouvelé !")
+    true
+}
+
+pub fn feast_cost_gold(s: SaveData) -> u64 {
+    45 + (s.hero.level * 12)
+}
+
+pub fn buy_tavern_feast(mut eng: GameEngine) -> bool {
+    if !eng.save.combat.in_village {
+        set_msg(mut eng, "Retournez à l'Auberge de Valbrume.")
+        return false
+    }
+    let cost = feast_cost_gold(eng.save)
+    if eng.save.hero.gold < cost {
+        set_msg(mut eng, "Or insuffisant ($cost Or requis pour le banquet).")
+        return false
+    }
+    eng.save.hero.gold = sub_sat(eng.save.hero.gold, cost)
+    eng.save.buffs.feast_ms = 300_000u32
+    let st = calc_stats(eng.save)
+    eng.save.hero.hp = st.max_hp
+    eng.save.hero.mp = st.max_mp
+    push_event(mut eng, FX_HEAL, 300, true, 0u32, 3u32, "Banquet 5 min !")
+    set_msg(mut eng, "Banquet servi ! +20% XP, +15% PV & Or pendant 5 min !")
+    true
+}
+
+// === Familiers (XP/Niveaux) & Expéditions passives ===
+
+pub fn grant_pet_xp(mut eng: GameEngine, pet_id: u32, amount: u64) {
+    let idx = pet_id.to_u64()
+    if idx == 0 || idx >= eng.save.hero.pet_levels.len() || idx >= eng.save.hero.pet_xp.len() {
+        return
+    }
+    if eng.save.hero.pet_levels[idx] >= 20u32 { return }
+    eng.save.hero.pet_xp[idx] += amount
+    while eng.save.hero.pet_levels[idx] < 20u32 && eng.save.hero.pet_xp[idx] >= pet_xp_for_level(eng.save.hero.pet_levels[idx]) {
+        let need = pet_xp_for_level(eng.save.hero.pet_levels[idx])
+        eng.save.hero.pet_xp[idx] = sub_sat(eng.save.hero.pet_xp[idx], need)
+        eng.save.hero.pet_levels[idx] += 1u32
+        let nl = eng.save.hero.pet_levels[idx]
+        push_event(mut eng, FX_TOAST, nl.to_u64(), false, pet_id, 3u32, "${pet_name(pet_id)} Niv. $nl !")
+    }
+}
+
+pub fn start_expedition(mut eng: GameEngine, slot_idx: u64, zone_id: u32, long_mode: bool) -> bool {
+    if slot_idx >= eng.save.village.expeditions.len() {
+        set_msg(mut eng, "Emplacement d'expédition invalide.")
+        return false
+    }
+    if eng.save.village.expeditions[slot_idx].active {
+        set_msg(mut eng, "Cette expédition est déjà en cours.")
+        return false
+    }
+    if zone_id < 1u32 || zone_id > eng.save.hero.best_zone {
+        set_msg(mut eng, "Zone non débloquée pour l'expédition.")
+        return false
+    }
+    let dur: u32 = if long_mode { 300_000u32 } else { 120_000u32 }
+    eng.save.village.expeditions[slot_idx] = ExpeditionEntry {
+        active: true,
+        zone_id: zone_id,
+        total_ms: dur,
+        rem_ms: dur,
+        ready: false,
+        long_mode: long_mode,
+    }
+    set_msg(mut eng, "Expédition envoyée : ${zone_name(zone_id)} (${if long_mode { "5 min" } else { "2 min" }}) !")
+    true
+}
+
+pub fn claim_expedition(mut eng: GameEngine, slot_idx: u64) -> bool {
+    if slot_idx >= eng.save.village.expeditions.len() {
+        set_msg(mut eng, "Expédition introuvable.")
+        return false
+    }
+    let ex = eng.save.village.expeditions[slot_idx]
+    if !ex.active || !ex.ready {
+        set_msg(mut eng, "L'expédition n'est pas encore revenue.")
+        return false
+    }
+    let z = std.num.clamp(ex.zone_id.to_u64(), 1, 5).to_u32()
+    let mult: u64 = if ex.long_mode { 3 } else { 1 }
+    let st = calc_stats(eng.save)
+    let base_gold = (55 + (z.to_u64() * z.to_u64() * 45) + (eng.save.hero.level * 12)) * mult
+    let gold = std.num.max(mul_bps(base_gold, st.gold_bps), 20)
+    let base_xp = (45 + (z.to_u64() * z.to_u64() * 35) + (eng.save.hero.level * 10)) * mult
+    let xp = std.num.max(mul_bps(base_xp, st.xp_bps), 15)
+
+    eng.save.hero.gold += gold
+    eng.save.hero.total_gold_earned += gold
+    grant_xp(mut eng, xp)
+
+    let mid = zone_common_base(z)
+    let md = monster_def(mid)
+    let q1 = (2 + (z.to_u64() / 2)) * mult
+    let q2 = (1 + (if ex.long_mode { 1 } else { 0 }))
+    eng.save.materials[md.mat1.to_u64()] += q1
+    eng.save.materials[md.mat2.to_u64()] += q2
+    if ex.long_mode {
+        eng.save.materials[md.mat3.to_u64()] += 1
+    }
+    if eng.save.hero.active_pet != PET_NONE {
+        grant_pet_xp(mut eng, eng.save.hero.active_pet, 35 * mult)
+    }
+
+    eng.save.village.expeditions[slot_idx] = ExpeditionEntry {
+        active: false,
+        zone_id: z,
+        total_ms: 120_000u32,
+        rem_ms: 0u32,
+        ready: false,
+        long_mode: false,
+    }
+    push_event(mut eng, FX_LOOT, gold, true, 0u32, 2u32, "Expédition : +$gold Or")
+    set_msg(mut eng, "Expédition terminée : +$gold Or, +$xp XP, matériaux obtenus !")
+    check_achievements(mut eng)
+    true
+}
+
+pub fn tick_village_timers(mut eng: GameEngine, dt_ms: u32) {
+    if eng.save.village.market_timer_ms > dt_ms {
+        eng.save.village.market_timer_ms = sub_sat32(eng.save.village.market_timer_ms, dt_ms)
+    } else {
+        roll_market_hot(mut eng.save)
+    }
+    if eng.save.village.shop_timer_ms > dt_ms {
+        eng.save.village.shop_timer_ms = sub_sat32(eng.save.village.shop_timer_ms, dt_ms)
+    } else {
+        roll_shop_offers(mut eng.save)
+    }
+    for i in 0..eng.save.village.expeditions.len() {
+        if eng.save.village.expeditions[i].active && !eng.save.village.expeditions[i].ready {
+            if eng.save.village.expeditions[i].rem_ms > dt_ms {
+                eng.save.village.expeditions[i].rem_ms = sub_sat32(eng.save.village.expeditions[i].rem_ms, dt_ms)
+            } else {
+                eng.save.village.expeditions[i].rem_ms = 0u32
+                eng.save.village.expeditions[i].ready = true
+                push_event(mut eng, FX_TOAST, i + 1, true, 0u32, 2u32, "Expédition ${i + 1} prête !")
+            }
+        }
+    }
+    // Le banquet ne s'écoule qu'en dehors du village pour ne rien gaspiller
+    if !eng.save.combat.in_village && eng.save.buffs.feast_ms > 0u32 {
+        eng.save.buffs.feast_ms = sub_sat32(eng.save.buffs.feast_ms, dt_ms)
+    }
+}
+
+// === Faille des Anciens (Donjon infini) ===
+
+pub fn rift_unlocked(s: SaveData) -> bool {
+    let boss2 = if s.village.boss_cleared.len() > 2 { s.village.boss_cleared[2] } else { false }
+    boss2 || s.hero.best_zone >= 3u32
+}
+
+pub fn enter_rift(mut eng: GameEngine, floor: u32) -> bool {
+    if !rift_unlocked(eng.save) {
+        set_msg(mut eng, "Vainquez le Boss de la Forêt pour ouvrir la Faille des Anciens.")
+        return false
+    }
+    let max_allowed = eng.save.hero.max_rift_floor + 1u32
+    let target = std.num.clamp(floor.to_u64(), 1, max_allowed.to_u64()).to_u32()
+    eng.save.combat.in_village = false
+    eng.save.combat.in_rift = true
+    eng.save.combat.rift_floor = target
+    eng.save.combat.zone_id = (((target - 1u32) % 5u32) + 1u32)
+    eng.save.combat.wave = 1u32
+    eng.save.combat.phase = 0u32
+    eng.save.combat.phase_ms = 420u32
+    eng.save.combat.hero_x_mm = -2400
+    eng.save.combat.monster_alive = false
+    eng.save.combat.boss_charge_ms = 0u32
+    eng.save.combat.monster_flee_ms = 0u32
+    eng.save.combat.monster_shatter_ms = 0u32
+    eng.save.combat.rift_timer_ms = if (target % 5u32) == 0u32 { 45_000u32 } else { 0u32 }
+    let st = calc_stats(eng.save)
+    if eng.save.hero.hp < (st.max_hp / 5) {
+        eng.save.hero.hp = std.num.max(eng.save.hero.hp, st.max_hp / 2)
+    }
+    spawn_monster_for_wave(mut eng)
+    set_msg(mut eng, "Faille des Anciens — Étage $target !")
+    true
+}
+
+// === Reliques d'Ascension ===
+
+pub fn relic_cost_shards(relic_id: u32, rank: u32) -> u64 {
+    let base: u64 = if relic_id == 3u32 || relic_id == 5u32 { 2 } else { 1 }
+    base + rank.to_u64()
+}
+
+pub fn buy_relic(mut eng: GameEngine, relic_id: u32) -> bool {
+    let idx = relic_id.to_u64()
+    if idx >= RELIC_COUNT || idx >= eng.save.hero.relics.len() {
+        set_msg(mut eng, "Relique inconnue.")
+        return false
+    }
+    let rank = eng.save.hero.relics[idx]
+    let max_r = relic_max_rank(relic_id)
+    if rank >= max_r {
+        set_msg(mut eng, "${relic_name(relic_id)} est déjà au Rang max.")
+        return false
+    }
+    let cost = relic_cost_shards(relic_id, rank)
+    if eng.save.hero.ascension_shards < cost {
+        set_msg(mut eng, "Éclats insuffisants ($cost requis).")
+        return false
+    }
+    eng.save.hero.ascension_shards = sub_sat(eng.save.hero.ascension_shards, cost)
+    eng.save.hero.relics[idx] = rank + 1u32
+    let nr = rank + 1u32
+    push_event(mut eng, FX_ASCEND, nr.to_u64(), true, relic_id, 4u32, "${relic_name(relic_id)} Rg.$nr")
+    set_msg(mut eng, "Relique améliorée : ${relic_name(relic_id)} Rang $nr !")
+    true
+}
+
+// === Hauts faits ===
+
+pub fn ach_progress(s: SaveData, id: u32) -> u64 {
+    match id {
+        0u32 => s.hero.total_kills,
+        1u32 => s.hero.total_kills,
+        2u32 => s.hero.total_bosses,
+        3u32 => s.hero.total_elites,
+        4u32 => s.hero.total_crafted,
+        5u32 => s.hero.total_legendaries,
+        6u32 => s.hero.total_spells_cast,
+        7u32 => s.hero.total_reactions,
+        8u32 => s.hero.max_rift_floor.to_u64(),
+        9u32 => s.hero.total_gold_earned,
+        10u32 => {
+            let best: u64 = 1
+            for i in 1..s.hero.pet_levels.len() {
+                if s.hero.pet_levels[i].to_u64() > best {
+                    best = s.hero.pet_levels[i].to_u64()
+                }
+            }
+            best
+        }
+        _ => s.hero.ascension_count,
+    }
+}
+
+pub fn count_achievements(s: SaveData) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.hero.achievements.len() {
+        if s.hero.achievements[i] { n += 1 }
+    }
+    n
+}
+
+pub fn check_achievements(mut eng: GameEngine) {
+    ensure_vec_bool(mut eng.save.hero.achievements, ACH_COUNT, false)
+    for i in 0..ACH_COUNT {
+        if eng.save.hero.achievements[i] { continue }
+        let id = i.to_u32()
+        if ach_progress(eng.save, id) >= ach_goal(id) {
+            eng.save.hero.achievements[i] = true
+            push_event(mut eng, FX_ACHIEVEMENT, i + 1, true, id, 4u32, "Haut fait : ${ach_name(id)} !")
+            eng.dirty = true
+        }
+    }
+}

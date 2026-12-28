@@ -152,6 +152,67 @@ pub const RENDER_FLOAT_COUNT: u64 = 48
 // Nombre de monstres (20 communs + 5 boss)
 pub const MONSTER_COUNT: u64 = 25
 
+// Postures de combat
+pub const STANCE_BALANCED: u32 = 0u32
+pub const STANCE_OFFENSIVE: u32 = 1u32
+pub const STANCE_DEFENSIVE: u32 = 2u32
+
+// Variantes de monstres
+pub const VARIANT_NORMAL: u32 = 0u32
+pub const VARIANT_ELITE: u32 = 1u32
+pub const VARIANT_MIMIC: u32 = 2u32
+
+// Gemmes (sertissage)
+pub const GEM_NONE: u32 = 0u32
+pub const GEM_RUBY: u32 = 1u32
+pub const GEM_SAPPHIRE: u32 = 2u32
+pub const GEM_EMERALD: u32 = 3u32
+pub const GEM_TOPAZ: u32 = 4u32
+pub const GEM_DIAMOND: u32 = 5u32
+pub const GEM_COUNT: u64 = 6
+
+// Talents (3 branches × 3 talents)
+pub const TALENT_COUNT: u64 = 9
+pub const TALENT_CRIT_DMG: u64 = 0
+pub const TALENT_BATTLE_THIRST: u64 = 1
+pub const TALENT_BOSS_SLAYER: u64 = 2
+pub const TALENT_ELEM_MASTERY: u64 = 3
+pub const TALENT_MANA_FLOW: u64 = 4
+pub const TALENT_ARCANE_ECHO: u64 = 5
+pub const TALENT_MIDAS: u64 = 6
+pub const TALENT_RELIC_HUNTER: u64 = 7
+pub const TALENT_FORGE_GENIUS: u64 = 8
+
+// Reliques permanentes d'Ascension
+pub const RELIC_COUNT: u64 = 6
+pub const RELIC_TITAN_HEART: u64 = 0
+pub const RELIC_GOLD_CROWN: u64 = 1
+pub const RELIC_ANCIENT_HAMMER: u64 = 2
+pub const RELIC_ETERNAL_GRIMOIRE: u64 = 3
+pub const RELIC_DIM_POUCH: u64 = 4
+pub const RELIC_HEROIC_START: u64 = 5
+
+// Hauts faits & transmutations
+pub const ACH_COUNT: u64 = 12
+pub const TRANSMUTE_COUNT: u64 = 5
+
+// Nouveaux événements FX
+pub const FX_DODGE: u32 = 20u32
+pub const FX_REACTION: u32 = 21u32
+pub const FX_COUNTER: u32 = 22u32
+pub const FX_ECHO: u32 = 23u32
+pub const FX_ELITE_SPAWN: u32 = 24u32
+pub const FX_MASTERWORK: u32 = 25u32
+pub const FX_ACHIEVEMENT: u32 = 26u32
+
+// Types d'offres du Marchand Itinérant
+pub const SHOP_MAT: u32 = 0u32
+pub const SHOP_POTION: u32 = 1u32
+pub const SHOP_GEAR_CHEST: u32 = 2u32
+
+// Nombre de slots d'expédition de familiers
+pub const EXPEDITION_SLOTS: u64 = 2
+
 @derive(std.Json, Eq)
 pub struct EquipmentItem {
     id: u64 = 0
@@ -163,6 +224,9 @@ pub struct EquipmentItem {
     catalyst: u32 = 0u32
     set_id: u32 = 0u32
     enhance_level: u32 = 0u32
+    socket_gem: u32 = 0u32
+    masterwork: bool = false
+    score: u64 = 0
     atk: u64 = 0
     mag: u64 = 0
     def: u64 = 0
@@ -207,7 +271,28 @@ pub struct ActiveBuffs {
     fury_ms: u32 = 0u32
     fortune_ms: u32 = 0u32
     aegis_ms: u32 = 0u32
+    feast_ms: u32 = 0u32
     shield_hp: u64 = 0
+}
+
+@derive(std.Json, Eq)
+pub struct ShopOffer {
+    kind: u32 = 0u32
+    item_id: u32 = 0u32
+    qty: u64 = 1
+    price_gold: u64 = 50
+    label: str = ""
+    sold: bool = false
+}
+
+@derive(std.Json, Eq, Copy)
+pub struct ExpeditionEntry {
+    active: bool = false
+    zone_id: u32 = 1u32
+    total_ms: u32 = 120_000u32
+    rem_ms: u32 = 0u32
+    ready: bool = false
+    long_mode: bool = false
 }
 
 @derive(std.Json, Eq)
@@ -220,25 +305,47 @@ pub struct HeroState {
     mp: u64 = 60
     forge_xp: u64 = 0
     forge_level: u64 = 1
+    forge_pity: u32 = 0u32
+    attr_points: u64 = 0
+    attr_str: u64 = 0
+    attr_int: u64 = 0
+    attr_agi: u64 = 0
+    attr_vit: u64 = 0
+    talent_points: u64 = 0
+    talents: Vec<u32> = []
     ascension_count: u64 = 0
     ascension_shards: u64 = 0
+    lifetime_shards: u64 = 0
+    relics: Vec<u32> = []
     total_kills: u64 = 0
     total_bosses: u64 = 0
+    total_elites: u64 = 0
+    total_reactions: u64 = 0
+    total_legendaries: u64 = 0
     total_crafted: u64 = 0
     total_gold_earned: u64 = 60
     total_spells_cast: u64 = 0
+    max_rift_floor: u32 = 0u32
     best_zone: u32 = 1u32
     equipped_ids: Vec<u64> = []
     active_pet: u32 = 0u32
     unlocked_pets: Vec<bool> = []
+    pet_levels: Vec<u32> = []
+    pet_xp: Vec<u64> = []
     pet_timer_ms: u32 = 0u32
+    achievements: Vec<bool> = []
 }
 
 @derive(std.Json, Eq)
 pub struct CombatState {
     zone_id: u32 = 0u32
     in_village: bool = true
+    in_rift: bool = false
+    rift_floor: u32 = 1u32
+    rift_timer_ms: u32 = 0u32
+    stance: u32 = 0u32
     wave: u32 = 1u32
+    kill_streak: u32 = 0u32
     phase: u32 = 0u32
     phase_ms: u32 = 0u32
     hero_x_mm: i64 = 0
@@ -251,6 +358,8 @@ pub struct CombatState {
     monster_alive: bool = false
     monster_id: u32 = 0u32
     monster_is_boss: bool = false
+    monster_variant: u32 = 0u32
+    monster_affix: u32 = 0u32
     monster_hp: u64 = 0
     monster_max_hp: u64 = 1
     monster_atk: u64 = 1
@@ -264,9 +373,14 @@ pub struct CombatState {
     monster_burn_dps: u64 = 0
     monster_slow_ms: u32 = 0u32
     monster_stun_ms: u32 = 0u32
+    monster_shatter_ms: u32 = 0u32
+    monster_flee_ms: u32 = 0u32
+    boss_atk_count: u32 = 0u32
+    boss_charge_ms: u32 = 0u32
     auto_boss: bool = true
     auto_retreat: bool = true
     auto_sell_common: bool = false
+    auto_salvage: bool = false
     auto_cast_all: bool = true
     last_zone_id: u32 = 1u32
 }
@@ -278,6 +392,12 @@ pub struct VillageState {
     tower_lvl: u32 = 1u32
     inn_lvl: u32 = 1u32
     boss_cleared: Vec<bool> = []
+    market_hot_a: u32 = 0u32
+    market_hot_b: u32 = 3u32
+    market_timer_ms: u32 = 180_000u32
+    shop_timer_ms: u32 = 300_000u32
+    shop_offers: Vec<ShopOffer> = []
+    expeditions: Vec<ExpeditionEntry> = []
 }
 
 @derive(std.Json, Eq, Copy)
@@ -294,7 +414,7 @@ pub struct OfflineSummary {
 
 @derive(std.Json, Eq)
 pub struct SaveData {
-    version: u32 = 1u32
+    version: u32 = 2u32
     rng: Rng = Rng {}
     next_item_id: u64 = 1
     next_quest_id: u64 = 1
@@ -321,15 +441,23 @@ pub struct DerivedStats {
     mag: u64 = 10
     def: u64 = 4
     crit_bps: u64 = 800
+    crit_dmg_bps: u64 = 17_500
+    dodge_bps: u64 = 200
     speed_bps: u64 = 10_000
     gold_bps: u64 = 10_000
     loot_bps: u64 = 10_000
+    xp_bps: u64 = 10_000
     lifesteal_bps: u64 = 0
+    boss_dmg_bps: u64 = 10_000
+    spell_dmg_bps: u64 = 10_000
+    mp_cost_bps: u64 = 10_000
+    echo_bps: u64 = 0
     mp_regen: u64 = 3
     hp_regen_village: u64 = 20
     cd_bps: u64 = 10_000
     sell_bps: u64 = 10_000
     bestiary_dmg_bps: u64 = 10_000
+    ach_bonus_pct: u64 = 0
     set_sylvombre: u32 = 0u32
     set_ironred: u32 = 0u32
     set_mists: u32 = 0u32
@@ -420,6 +548,7 @@ pub struct MatView {
     tier: u32 = 0u32
     qty: u64 = 0
     sell_price: u64 = 0
+    hot: bool = false
     zone_hint: str = ""
 }
 
@@ -430,6 +559,9 @@ pub struct PetView {
     desc: str = ""
     unlocked: bool = false
     active: bool = false
+    level: u32 = 1u32
+    xp: u64 = 0
+    xp_next: u64 = 105
     unlock_gold: u64 = 0
     unlock_mat_id: u32 = 0u32
     unlock_mat_qty: u64 = 0
@@ -443,6 +575,55 @@ pub struct PotionView {
     qty: u64 = 0
     brew_gold: u64 = 0
     reqs: Vec<MatReq> = []
+}
+
+@derive(std.Json, Eq)
+pub struct GemView {
+    id: u32 = 0u32
+    name: str = ""
+    desc: str = ""
+    gold: u64 = 0
+    reqs: Vec<MatReq> = []
+}
+
+@derive(std.Json, Eq, Copy)
+pub struct TransmuteView {
+    id: u32 = 0u32
+    from_mat: u32 = 0u32
+    from_qty: u64 = 0
+    to_mat: u32 = 0u32
+    to_qty: u64 = 0
+    gold: u64 = 0
+}
+
+@derive(std.Json, Eq)
+pub struct TalentView {
+    id: u32 = 0u32
+    name: str = ""
+    branch: str = ""
+    desc: str = ""
+    rank: u32 = 0u32
+    max_rank: u32 = 5u32
+}
+
+@derive(std.Json, Eq)
+pub struct RelicView {
+    id: u32 = 0u32
+    name: str = ""
+    desc: str = ""
+    rank: u32 = 0u32
+    max_rank: u32 = 10u32
+    cost_shards: u64 = 1
+}
+
+@derive(std.Json, Eq)
+pub struct AchievementView {
+    id: u32 = 0u32
+    name: str = ""
+    desc: str = ""
+    progress: u64 = 0
+    goal: u64 = 1
+    unlocked: bool = false
 }
 
 @derive(std.Json, Eq)
@@ -461,11 +642,16 @@ pub struct MonsterView {
     id: u32 = 0u32
     name: str = ""
     is_boss: bool = false
+    variant: u32 = 0u32
+    affix_name: str = ""
     hp: u64 = 0
     max_hp: u64 = 1
     burn: bool = false
     slow: bool = false
     stun: bool = false
+    shatter: bool = false
+    charge_pct: u32 = 0u32
+    flee_rem_ms: u32 = 0u32
 }
 
 @derive(std.Json, Eq)
@@ -492,7 +678,7 @@ pub struct SetBonusView {
 
 @derive(std.Json, Eq)
 pub struct Snapshot {
-    version: u32 = 1u32
+    version: u32 = 2u32
     hero_name: str = ""
     level: u64 = 1
     xp: u64 = 0
@@ -506,28 +692,56 @@ pub struct Snapshot {
     forge_level: u64 = 1
     forge_xp: u64 = 0
     forge_xp_next: u64 = 50
+    forge_pity: u32 = 0u32
+    attr_points: u64 = 0
+    attr_str: u64 = 0
+    attr_int: u64 = 0
+    attr_agi: u64 = 0
+    attr_vit: u64 = 0
+    talent_points: u64 = 0
     ascension_count: u64 = 0
     ascension_shards: u64 = 0
+    lifetime_shards: u64 = 0
     ascension_gain: u64 = 0
     can_ascend: bool = false
     total_kills: u64 = 0
     total_bosses: u64 = 0
+    total_elites: u64 = 0
+    total_reactions: u64 = 0
+    total_legendaries: u64 = 0
     total_crafted: u64 = 0
     total_gold_earned: u64 = 0
     total_spells_cast: u64 = 0
     in_village: bool = true
+    in_rift: bool = false
+    rift_floor: u32 = 1u32
+    max_rift_floor: u32 = 0u32
+    rift_unlocked: bool = false
+    rift_timer_ms: u32 = 0u32
+    stance: u32 = 0u32
     zone_id: u32 = 0u32
     last_zone_id: u32 = 1u32
     wave: u32 = 1u32
     combo_count: u32 = 0u32
+    kill_streak: u32 = 0u32
+    dps: u64 = 0
+    gold_per_min: u64 = 0
+    xp_per_min: u64 = 0
     auto_boss: bool = true
     auto_retreat: bool = true
     auto_sell_common: bool = false
+    auto_salvage: bool = false
     auto_cast_all: bool = true
     fury_rem_ms: u32 = 0u32
     fortune_rem_ms: u32 = 0u32
     aegis_rem_ms: u32 = 0u32
+    feast_rem_ms: u32 = 0u32
     active_pet: u32 = 0u32
+    market_hot_a: u32 = 0u32
+    market_hot_b: u32 = 3u32
+    market_timer_ms: u32 = 0u32
+    shop_timer_ms: u32 = 0u32
+    feast_cost_gold: u64 = 60
     stats: DerivedStats = DerivedStats {}
     monster: MonsterView = MonsterView {}
     hotbar: Vec<HotbarView> = []
@@ -539,6 +753,13 @@ pub struct Snapshot {
     zones: Vec<ZoneView> = []
     pets: Vec<PetView> = []
     potions: Vec<PotionView> = []
+    gems: Vec<GemView> = []
+    transmutes: Vec<TransmuteView> = []
+    talents: Vec<TalentView> = []
+    relics: Vec<RelicView> = []
+    achievements: Vec<AchievementView> = []
+    shop_offers: Vec<ShopOffer> = []
+    expeditions: Vec<ExpeditionEntry> = []
     quests: Vec<QuestEntry> = []
     bestiary: Vec<BestiaryEntry> = []
     sets: Vec<SetBonusView> = []
@@ -559,7 +780,7 @@ pub struct Command {
     flag: bool = false
 }
 
-/// Core mutable state container with pending events and serialized buffers.
+/// Core mutable state container with pending events, live telemetry, and serialized buffers.
 pub struct GameEngine {
     save: SaveData
     events: Vec<FxEvent> = []
@@ -567,6 +788,13 @@ pub struct GameEngine {
     last_crafted: Option<EquipmentItem> = .None
     last_message: str = ""
     camera_shake_ms: u32 = 0u32
+    tel_timer_ms: u32 = 0u32
+    tel_dmg_acc: u64 = 0
+    tel_gold_acc: u64 = 0
+    tel_xp_acc: u64 = 0
+    dps: u64 = 0
+    gold_per_min: u64 = 0
+    xp_per_min: u64 = 0
     snapshot_buf: str = ""
     save_buf: str = ""
     events_buf: str = ""

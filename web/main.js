@@ -11,7 +11,10 @@ const SAVE_TS_KEY = 'valbrume_save_ts_v1';
 
 const uiState = {
   tab: 'world',
+  worldSub: 'zones',
   forgeSub: 'craft',
+  heroSub: 'talents',
+  expZone: 1,
   craftSlot: 0,
   craftWeapon: 0,
   craftTier: 0,
@@ -29,6 +32,8 @@ let drawerAccMs = 0;
 let saveAccMs = 0;
 
 const $ = (id) => document.getElementById(id);
+
+const STANCE_LABELS = ['Équilibrée', 'Offensive', 'Défensive'];
 
 function showModal(html) {
   const bd = $('modal-backdrop');
@@ -59,7 +64,7 @@ function syncHud() {
   $('hud-lvl').textContent = `Niv. ${snap.level}`;
   $('hud-gold').innerHTML = `${pxIcon('coin', 14)}<span>${fmt(snap.gold)} Or</span>`;
   const sh = $('hud-shards');
-  if (snap.ascension_shards > 0) {
+  if (snap.ascension_shards > 0 || snap.lifetime_shards > 0) {
     sh.style.display = 'inline-flex';
     sh.innerHTML = `${pxIcon('shard', 14)}<span>${fmt(snap.ascension_shards)}</span>`;
   } else {
@@ -67,20 +72,74 @@ function syncHud() {
   }
 
   const z = snap.zones[snap.zone_id];
-  $('stage-zone-chip').innerHTML = snap.in_village
-    ? `<strong>Valbrume</strong> • Village`
-    : `<strong>${z ? z.name : 'Zone'}</strong> • Vague ${snap.wave}/10${snap.combo_count > 1 ? ` • ${snap.combo_count}×` : ''}`;
+  const zoneChip = $('stage-zone-chip');
+  zoneChip.classList.toggle('in-rift', Boolean(snap.in_rift));
+  if (snap.in_village) {
+    zoneChip.innerHTML = `<strong>Valbrume</strong> <span style="white-space:nowrap">• Village</span>`;
+  } else if (snap.in_rift) {
+    const tStr = snap.rift_timer_ms > 0 ? ` • ${Math.ceil(snap.rift_timer_ms / 1000)}s` : '';
+    zoneChip.innerHTML = `<strong>Faille</strong> <span style="white-space:nowrap">• Étage ${snap.rift_floor}${tStr}</span>${snap.combo_count > 1 ? ` <span style="white-space:nowrap">• ${snap.combo_count}×</span>` : ''}`;
+  } else {
+    zoneChip.innerHTML = `<strong>${z ? z.name : 'Zone'}</strong> <span style="white-space:nowrap">• Vague ${snap.wave}/10</span>${snap.combo_count > 1 ? ` <span style="white-space:nowrap">• ${snap.combo_count}×</span>` : ''}`;
+  }
+
+  const stPill = $('stage-stance-pill');
+  if (stPill) {
+    const stId = snap.stance || 0;
+    stPill.textContent = STANCE_LABELS[stId] || 'Équilibrée';
+    stPill.classList.toggle('off', stId === 1);
+    stPill.classList.toggle('def', stId === 2);
+  }
+  const streakEl = $('stage-streak-badge');
+  if (streakEl) {
+    if (!snap.in_village && (snap.kill_streak || 0) >= 2) {
+      streakEl.style.display = 'inline-flex';
+      streakEl.textContent = `${snap.kill_streak}× série`;
+    } else {
+      streakEl.style.display = 'none';
+    }
+  }
 
   const mw = $('monster-bar-wrap');
   if (!snap.in_village && snap.monster && snap.monster.alive) {
     mw.style.display = 'block';
+    const isElite = snap.monster.variant === 1;
+    const isMimic = snap.monster.variant === 2;
     mw.classList.toggle('is-boss', Boolean(snap.monster.is_boss));
-    $('monster-name').innerHTML = (snap.monster.is_boss ? pxIcon('crown', 13) : '') + `<span>${snap.monster.name}</span>`;
+    mw.classList.toggle('is-elite', isElite);
+    mw.classList.toggle('is-mimic', isMimic);
+    const leadIcon = snap.monster.is_boss ? pxIcon('crown', 13) : (isMimic ? pxIcon('coin', 12) : (isElite ? pxIcon('spark_star', 12) : ''));
+    $('monster-name').innerHTML = `${leadIcon}<span>${snap.monster.name}</span>`;
     const tags = [];
     if (snap.monster.burn) tags.push(pxIcon('burn', 12));
     if (snap.monster.slow) tags.push(pxIcon('slow', 12));
     if (snap.monster.stun) tags.push(pxIcon('stun', 12));
+    if (snap.monster.shatter) tags.push(pxIcon('shatter', 12));
     $('monster-tags').innerHTML = tags.join('');
+
+    const varBadge = $('monster-variant-badge');
+    if (varBadge) {
+      if (isElite && snap.monster.affix_name) {
+        varBadge.style.display = 'block';
+        varBadge.textContent = `Élite • ${snap.monster.affix_name}`;
+      } else if (isMimic && snap.monster.flee_rem_ms > 0) {
+        varBadge.style.display = 'block';
+        varBadge.textContent = `Fuit dans ${(snap.monster.flee_rem_ms / 1000).toFixed(1)}s !`;
+      } else {
+        varBadge.style.display = 'none';
+      }
+    }
+
+    const chWrap = $('boss-charge-wrap');
+    if (chWrap) {
+      if ((snap.monster.charge_pct || 0) > 0) {
+        chWrap.style.display = 'block';
+        $('boss-charge-fill').style.width = `${snap.monster.charge_pct}%`;
+      } else {
+        chWrap.style.display = 'none';
+      }
+    }
+
     const mpct = Math.max(0, Math.min(100, (snap.monster.hp / Math.max(1, snap.monster.max_hp)) * 100));
     $('monster-hp-fill').style.width = `${mpct}%`;
     $('monster-hp-txt').textContent = `${fmt(snap.monster.hp)} / ${fmt(snap.monster.max_hp)}`;
@@ -152,7 +211,7 @@ const actions = {
     const card = showModal(`
       <h2>Importer une sauvegarde</h2>
       <div class="muted" style="margin-bottom:8px">Collez votre code JSON de sauvegarde ci-dessous :</div>
-      <textarea class="textarea-save" id="import-json-input" placeholder='{"version":1,...}'></textarea>
+      <textarea class="textarea-save" id="import-json-input" placeholder='{"version":2,...}'></textarea>
       <div class="btn-row">
         <button class="btn btn-primary" id="btn-do-import" type="button">Charger</button>
         <button class="btn" data-close-modal type="button">Annuler</button>
@@ -195,11 +254,12 @@ function processEvents(events, heroX) {
     else if (ev.kind === 3) audio.monsterHit();
     else if (ev.kind === 4) audio.kill(Boolean(ev.crit));
     else if (ev.kind === 6) audio.spell(ev.spell_id);
-    else if (ev.kind === 8) audio.levelUp();
-    else if (ev.kind === 9) audio.craft(Boolean(ev.crit));
+    else if (ev.kind === 8 || ev.kind === 26) audio.levelUp();
+    else if (ev.kind === 9 || ev.kind === 25) audio.craft(Boolean(ev.crit));
     else if (ev.kind === 10) audio.sell();
-    else if (ev.kind === 11) audio.upgrade();
+    else if (ev.kind === 11 || ev.kind === 22) audio.upgrade();
     else if (ev.kind === 12) audio.potion();
+    else if (ev.kind === 21 || ev.kind === 23) audio.spell(5);
   }
 }
 
@@ -241,8 +301,8 @@ function maybeShowOfflineModal() {
     <div class="stat-grid" style="margin-bottom:12px">
       <div class="stat-cell"><span>Monstres vaincus</span><strong>${fmt(o.kills)}</strong></div>
       <div class="stat-cell"><span>Or gagné</span><strong>+${fmt(o.gold_gained)}</strong></div>
-      <div class="stat-cell"><span>Ressources</span><strong>+${fmt(o.mats_found)}</strong></div>
-      <div class="stat-cell"><span>Équipements</span><strong>+${fmt(o.items_found)}</strong></div>
+      <div class="stat-cell"><span>XP gagnée</span><strong>+${fmt(o.xp_gained || 0)}</strong></div>
+      <div class="stat-cell"><span>Ressources / Objets</span><strong>+${fmt(o.mats_found)} / +${fmt(o.items_found)}</strong></div>
     </div>
     <button class="btn btn-primary btn-block" id="btn-offline-ok" type="button">Récupérer le butin</button>
   `);
@@ -275,9 +335,10 @@ function frame(nowMs) {
       snap = bridge.getSnapshot();
       syncHud();
     }
-    if (drawerAccMs >= 750 && drawerDirty) {
-      drawerAccMs = 0;
-      if (uiState.tab === 'world' || uiState.tab === 'hero' || uiState.tab === 'bag') {
+    if (drawerAccMs >= 1000) {
+      const liveTab = uiState.tab === 'world' || uiState.tab === 'bag';
+      if (liveTab || (drawerDirty && uiState.tab === 'hero')) {
+        drawerAccMs = 0;
         actions.redrawDrawer();
       }
     }
@@ -334,6 +395,12 @@ async function boot() {
       if (!snap) return;
       if (snap.in_village) sendCommand({ op: 'travel', a: Math.max(1, snap.last_zone_id || 1) });
       else sendCommand({ op: 'travel', a: 0 });
+    });
+
+    $('stage-stance-pill')?.addEventListener('click', () => {
+      if (!snap) return;
+      const next = ((snap.stance || 0) + 1) % 3;
+      sendCommand({ op: 'set_stance', a: next });
     });
 
     $('btn-audio').addEventListener('click', () => {

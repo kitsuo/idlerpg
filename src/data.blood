@@ -375,3 +375,245 @@ pub fn potion_brew_reqs(id: u32) -> Vec<MatReq> {
         _ => [MatReq { mat_id: MAT_VENOM_GLAND, qty: 1 }, MatReq { mat_id: MAT_MIST_CRYSTAL, qty: 1 }],
     }
 }
+
+pub fn stance_name(stance: u32) -> str {
+    match stance {
+        1u32 => "Offensive",
+        2u32 => "Défensive",
+        _ => "Équilibrée",
+    }
+}
+
+pub fn stance_desc(stance: u32) -> str {
+    match stance {
+        1u32 => "+25% ATK/MAG, +10% Crit, -20% DEF",
+        2u32 => "+40% DEF, +12% Esquive, -10% ATK",
+        _ => "Aucun compromis",
+    }
+}
+
+pub fn affix_name(affix: u32) -> str {
+    match affix {
+        1u32 => "Enragé",
+        2u32 => "Blindé",
+        3u32 => "Vampirique",
+        4u32 => "Foudroyant",
+        _ => "",
+    }
+}
+
+pub fn gem_name(id: u32) -> str {
+    match id {
+        1u32 => "Rubis de Force",
+        2u32 => "Saphir Arcanique",
+        3u32 => "Émeraude Vitale",
+        4u32 => "Topaze de Célérité",
+        5u32 => "Diamant Solaire",
+        _ => "Aucune",
+    }
+}
+
+pub fn gem_desc(id: u32) -> str {
+    match id {
+        1u32 => "+12% ATK",
+        2u32 => "+12% MAG & +2 PM/s",
+        3u32 => "+15% PV max & +3% Vol de vie",
+        4u32 => "+10% Vitesse & +4% Crit",
+        5u32 => "+20% Or & +15% Butin",
+        _ => "Emplacement libre",
+    }
+}
+
+pub fn gem_socket_gold(id: u32) -> u64 {
+    match id {
+        1u32 => 140,
+        2u32 => 140,
+        3u32 => 160,
+        4u32 => 200,
+        5u32 => 340,
+        _ => 0,
+    }
+}
+
+pub fn gem_socket_reqs(id: u32) -> Vec<MatReq> {
+    match id {
+        1u32 => [MatReq { mat_id: MAT_EMBER_HEART, qty: 1 }, MatReq { mat_id: MAT_ARCANE_ESSENCE, qty: 2 }],
+        2u32 => [MatReq { mat_id: MAT_FROST_CORE, qty: 1 }, MatReq { mat_id: MAT_ARCANE_ESSENCE, qty: 2 }],
+        3u32 => [MatReq { mat_id: MAT_SLIME_GEL, qty: 6 }, MatReq { mat_id: MAT_OAK_WOOD, qty: 4 }],
+        4u32 => [MatReq { mat_id: MAT_RUNIC_SHARD, qty: 2 }, MatReq { mat_id: MAT_ARCANE_ESSENCE, qty: 2 }],
+        5u32 => [MatReq { mat_id: MAT_SOLAR_SEAL, qty: 1 }, MatReq { mat_id: MAT_MIST_CRYSTAL, qty: 2 }],
+        _ => [],
+    }
+}
+
+pub fn talent_name(id: u32) -> str {
+    match id {
+        0u32 => "Coup Dévastateur",
+        1u32 => "Soif de Bataille",
+        2u32 => "Brise-Boss",
+        3u32 => "Maîtrise Élémentaire",
+        4u32 => "Flux de Mana",
+        5u32 => "Écho Arcanique",
+        6u32 => "Main de Midas",
+        7u32 => "Chasseur de Reliques",
+        _ => "Génie de la Forge",
+    }
+}
+
+pub fn talent_branch(id: u32) -> str {
+    if id <= 2u32 { "Acier" }
+    else if id <= 5u32 { "Arcanes" }
+    else { "Fortune" }
+}
+
+pub fn talent_desc(id: u32) -> str {
+    match id {
+        0u32 => "+8% dégâts critiques par rang.",
+        1u32 => "+2% vol de vie & +5% bonus combo par rang.",
+        2u32 => "+12% dégâts contre Boss et Élites par rang.",
+        3u32 => "+10% puissance sorts & réactions par rang.",
+        4u32 => "-6% coût PM sorts & +1 PM/s par rang.",
+        5u32 => "+7% chance de double-lancer gratuit (60%) par rang.",
+        6u32 => "+12% Or & +8% prix de vente par rang.",
+        7u32 => "+12% Butin & +10% apparition d'Élites par rang.",
+        _ => "+10% qualité de craft & -5% coût forge par rang.",
+    }
+}
+
+pub fn relic_name(id: u32) -> str {
+    match id {
+        0u32 => "Cœur de Titan",
+        1u32 => "Couronne d'Or",
+        2u32 => "Marteau des Anciens",
+        3u32 => "Grimoire Éternel",
+        4u32 => "Bourse Dimensionnelle",
+        _ => "Départ Héroïque",
+    }
+}
+
+pub fn relic_desc(id: u32) -> str {
+    match id {
+        0u32 => "+20% ATK, MAG et PV max par rang.",
+        1u32 => "+25% Or et +25% XP par rang.",
+        2u32 => "+15% qualité craft & Forge +1 au départ d'Ascension.",
+        3u32 => "-6% recharge sorts, +20% dégâts sorts & garde les sorts débloqués.",
+        4u32 => "+20% vitesse d'attaque & +20% gains hors ligne par rang.",
+        _ => "+250 Or et +2 niveaux au départ d'Ascension par rang.",
+    }
+}
+
+pub fn relic_max_rank(id: u32) -> u32 {
+    match id {
+        3u32 => 5u32,
+        2u32 => 4u32,
+        5u32 => 5u32,
+        _ => 10u32,
+    }
+}
+
+pub fn ach_name(id: u32) -> str {
+    match id {
+        0u32 => "Première Chasse",
+        1u32 => "Fléau des Monstres",
+        2u32 => "Pourfendeur de Boss",
+        3u32 => "Chasseur d'Élites",
+        4u32 => "Apprenti Forgeron",
+        5u32 => "Légende Vivante",
+        6u32 => "Érudit des Arcanes",
+        7u32 => "Alchimiste des Éléments",
+        8u32 => "Arpenteur de Faille",
+        9u32 => "Marchand Prospère",
+        10u32 => "Dompteur Dévoué",
+        _ => "Âme Transcendée",
+    }
+}
+
+pub fn ach_desc(id: u32) -> str {
+    match id {
+        0u32 => "Vaincre 25 monstres",
+        1u32 => "Vaincre 500 monstres",
+        2u32 => "Vaincre 5 Boss de zone",
+        3u32 => "Vaincre 10 monstres Élites ou Mimiques",
+        4u32 => "Forger 10 équipements",
+        5u32 => "Forger ou trouver 1 Légendaire",
+        6u32 => "Lancer 100 sorts",
+        7u32 => "Déclencher 15 réactions élémentaires",
+        8u32 => "Atteindre l'étage 5 de la Faille",
+        9u32 => "Gagner 10 000 Or au total",
+        10u32 => "Monter un familier au Niv. 3",
+        _ => "Accomplir 1 Ascension",
+    }
+}
+
+pub fn ach_goal(id: u32) -> u64 {
+    match id {
+        0u32 => 25,
+        1u32 => 500,
+        2u32 => 5,
+        3u32 => 10,
+        4u32 => 10,
+        5u32 => 1,
+        6u32 => 100,
+        7u32 => 15,
+        8u32 => 5,
+        9u32 => 10_000,
+        10u32 => 3,
+        _ => 1,
+    }
+}
+
+pub fn transmute_from_mat(id: u32) -> u32 {
+    match id {
+        0u32 => MAT_OAK_WOOD,
+        1u32 => MAT_COPPER_ORE,
+        2u32 => MAT_IRON_ORE,
+        3u32 => MAT_RUNIC_SHARD,
+        _ => MAT_SLIME_GEL,
+    }
+}
+
+pub fn transmute_from_qty(id: u32) -> u64 {
+    match id {
+        0u32 => 6,
+        1u32 => 5,
+        2u32 => 5,
+        3u32 => 4,
+        _ => 6,
+    }
+}
+
+pub fn transmute_to_mat(id: u32) -> u32 {
+    match id {
+        0u32 => MAT_COPPER_ORE,
+        1u32 => MAT_IRON_ORE,
+        2u32 => MAT_RUNIC_SHARD,
+        3u32 => MAT_MITHRIL_ORE,
+        _ => MAT_ARCANE_ESSENCE,
+    }
+}
+
+pub fn transmute_to_qty(id: u32) -> u64 {
+    match id {
+        0u32 => 2,
+        1u32 => 2,
+        2u32 => 2,
+        3u32 => 1,
+        _ => 2,
+    }
+}
+
+pub fn transmute_gold(id: u32) -> u64 {
+    match id {
+        0u32 => 20,
+        1u32 => 45,
+        2u32 => 110,
+        3u32 => 240,
+        _ => 35,
+    }
+}
+
+pub fn pet_xp_for_level(level: u32) -> u64 {
+    let l = std.num.max(level.to_u64(), 1)
+    60 + (l * l * 45)
+}
+

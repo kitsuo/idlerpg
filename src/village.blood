@@ -76,6 +76,19 @@ pub fn upgrade_building(mut eng: GameEngine, id: u32) -> bool {
     true
 }
 
+pub fn is_hot_mat(s: SaveData, mat_id: u32) -> bool {
+    mat_id == s.village.market_hot_a || mat_id == s.village.market_hot_b
+}
+
+priv fn mat_sell_unit(s: SaveData, mat_id: u32, sell_bps: u64) -> u64 {
+    let base = std.num.max(mul_bps(mat_def(mat_id).sell_price, sell_bps), 1)
+    if is_hot_mat(s, mat_id) {
+        std.num.max(mul_bps(base, 15_000), 1)
+    } else {
+        base
+    }
+}
+
 pub fn sell_material(mut eng: GameEngine, mat_id: u32, qty: u64) -> bool {
     if !eng.save.combat.in_village {
         set_msg(mut eng, "Retournez à Valbrume pour vendre au Marché.")
@@ -93,14 +106,16 @@ pub fn sell_material(mut eng: GameEngine, mat_id: u32, qty: u64) -> bool {
         return false
     }
     let st = calc_stats(eng.save)
-    let unit = std.num.max(mul_bps(mat_def(mat_id).sell_price, st.sell_bps), 1)
+    let hot = is_hot_mat(eng.save, mat_id)
+    let unit = mat_sell_unit(eng.save, mat_id, st.sell_bps)
     let gained = unit * to_sell
     eng.save.materials[idx] = sub_sat(owned, to_sell)
     eng.save.hero.gold += gained
     eng.save.hero.total_gold_earned += gained
     advance_quests(mut eng, QUEST_SELL_GOLD, 0u32, gained)
-    push_event(mut eng, FX_SELL, gained, false, mat_id, 0u32, "+$gained Or")
-    set_msg(mut eng, "Vendu $to_sell× ${mat_def(mat_id).name} pour +$gained Or.")
+    push_event(mut eng, FX_SELL, gained, hot, mat_id, 0u32, if hot { "+$gained Or (+50% !)" } else { "+$gained Or" })
+    set_msg(mut eng, if hot { "Demande forte ! Vendu $to_sell× ${mat_def(mat_id).name} pour +$gained Or (+50%) !" } else { "Vendu $to_sell× ${mat_def(mat_id).name} pour +$gained Or." })
+    check_achievements(mut eng)
     true
 }
 
@@ -111,7 +126,7 @@ pub fn calc_loot_value(s: SaveData, keep_reserve: bool) -> u64 {
         let owned = s.materials[i]
         let qty = if keep_reserve { sub_sat(owned, 5) } else { owned }
         if qty > 0 {
-            let unit = std.num.max(mul_bps(mat_def(i.to_u32()).sell_price, st.sell_bps), 1)
+            let unit = mat_sell_unit(s, i.to_u32(), st.sell_bps)
             total += unit * qty
         }
     }
@@ -130,7 +145,7 @@ pub fn sell_all_loot(mut eng: GameEngine, keep_reserve: bool) -> bool {
         let owned = eng.save.materials[i]
         let qty = if keep_reserve { sub_sat(owned, 5) } else { owned }
         if qty > 0 {
-            let unit = std.num.max(mul_bps(mat_def(i.to_u32()).sell_price, st.sell_bps), 1)
+            let unit = mat_sell_unit(eng.save, i.to_u32(), st.sell_bps)
             gained += unit * qty
             sold_count += qty
             eng.save.materials[i] = sub_sat(owned, qty)
@@ -145,6 +160,7 @@ pub fn sell_all_loot(mut eng: GameEngine, keep_reserve: bool) -> bool {
     advance_quests(mut eng, QUEST_SELL_GOLD, 0u32, gained)
     push_event(mut eng, FX_SELL, gained, gained >= 200, 0u32, 0u32, "+$gained Or")
     set_msg(mut eng, "Vendu $sold_count ressources au Marché pour +$gained Or !")
+    check_achievements(mut eng)
     true
 }
 
@@ -155,6 +171,8 @@ pub fn travel_to_zone(mut eng: GameEngine, zone_id: u32) -> bool {
     }
     if zone_id == ZONE_VILLAGE {
         eng.save.combat.in_village = true
+        eng.save.combat.in_rift = false
+        eng.save.combat.rift_timer_ms = 0u32
         eng.save.combat.zone_id = ZONE_VILLAGE
         eng.save.combat.monster_alive = false
         eng.save.combat.phase = 0u32
@@ -162,9 +180,13 @@ pub fn travel_to_zone(mut eng: GameEngine, zone_id: u32) -> bool {
         eng.save.combat.hero_x_mm = 0
         eng.save.combat.combo_count = 0u32
         eng.save.combat.combo_ms = 0u32
+        eng.save.combat.kill_streak = 0u32
         eng.save.combat.monster_burn_ms = 0u32
         eng.save.combat.monster_slow_ms = 0u32
         eng.save.combat.monster_stun_ms = 0u32
+        eng.save.combat.monster_shatter_ms = 0u32
+        eng.save.combat.monster_flee_ms = 0u32
+        eng.save.combat.boss_charge_ms = 0u32
         eng.save.buffs.shield_hp = 0
         eng.save.buffs.aegis_ms = 0u32
         push_event(mut eng, FX_RETREAT, 0, false, 0u32, 0u32, "Valbrume")
@@ -176,6 +198,8 @@ pub fn travel_to_zone(mut eng: GameEngine, zone_id: u32) -> bool {
         return false
     }
     eng.save.combat.in_village = false
+    eng.save.combat.in_rift = false
+    eng.save.combat.rift_timer_ms = 0u32
     eng.save.combat.zone_id = zone_id
     eng.save.combat.last_zone_id = zone_id
     eng.save.combat.wave = 1u32
@@ -185,6 +209,9 @@ pub fn travel_to_zone(mut eng: GameEngine, zone_id: u32) -> bool {
     eng.save.combat.monster_alive = false
     eng.save.combat.hero_attack_ms = 350u32
     eng.save.combat.combo_count = 0u32
+    eng.save.combat.boss_charge_ms = 0u32
+    eng.save.combat.monster_flee_ms = 0u32
+    eng.save.combat.monster_shatter_ms = 0u32
     let st = calc_stats(eng.save)
     if eng.save.hero.hp < (st.max_hp / 5) {
         eng.save.hero.hp = std.num.max(eng.save.hero.hp, st.max_hp / 2)
@@ -408,7 +435,8 @@ pub fn calc_ascension_gain(s: SaveData) -> u64 {
     let from_lvl = sub_sat(s.hero.level, 18) / 3
     let from_zone = sub_sat(s.hero.best_zone.to_u64(), 1) * 2
     let from_boss = s.hero.total_bosses / 2
-    std.num.max(from_lvl + from_zone + from_boss, 1)
+    let from_rift = s.hero.max_rift_floor.to_u64() / 2
+    std.num.max(from_lvl + from_zone + from_boss + from_rift, 1)
 }
 
 pub fn perform_ascension(mut eng: GameEngine) -> bool {
@@ -419,20 +447,77 @@ pub fn perform_ascension(mut eng: GameEngine) -> bool {
     }
     let kept_bestiary = eng.save.bestiary.clone()
     let kept_shards = eng.save.hero.ascension_shards + gain
+    let kept_lifetime = std.num.max(eng.save.hero.lifetime_shards, eng.save.hero.ascension_shards) + gain
     let kept_count = eng.save.hero.ascension_count + 1
     let kept_pets = eng.save.hero.unlocked_pets.clone()
+    let kept_pet_lvls = eng.save.hero.pet_levels.clone()
+    let kept_pet_xp = eng.save.hero.pet_xp.clone()
     let kept_active_pet = eng.save.hero.active_pet
+    let kept_relics = eng.save.hero.relics.clone()
+    let kept_ach = eng.save.hero.achievements.clone()
+    let kept_kills = eng.save.hero.total_kills
+    let kept_bosses = eng.save.hero.total_bosses
+    let kept_elites = eng.save.hero.total_elites
+    let kept_reactions = eng.save.hero.total_reactions
+    let kept_legs = eng.save.hero.total_legendaries
+    let kept_crafted = eng.save.hero.total_crafted
+    let kept_gold_total = eng.save.hero.total_gold_earned
+    let kept_spells_cast = eng.save.hero.total_spells_cast
+    let kept_max_rift = eng.save.hero.max_rift_floor
+    let kept_spells = eng.save.spells.clone()
     let kept_rng = eng.save.rng
+
     let fresh = create_initial_save(kept_rng.state)
     fresh.bestiary = move kept_bestiary
     fresh.hero.ascension_shards = kept_shards
+    fresh.hero.lifetime_shards = kept_lifetime
     fresh.hero.ascension_count = kept_count
     fresh.hero.unlocked_pets = move kept_pets
+    fresh.hero.pet_levels = move kept_pet_lvls
+    fresh.hero.pet_xp = move kept_pet_xp
     fresh.hero.active_pet = kept_active_pet
+    fresh.hero.relics = move kept_relics
+    fresh.hero.achievements = move kept_ach
+    fresh.hero.total_kills = kept_kills
+    fresh.hero.total_bosses = kept_bosses
+    fresh.hero.total_elites = kept_elites
+    fresh.hero.total_reactions = kept_reactions
+    fresh.hero.total_legendaries = kept_legs
+    fresh.hero.total_crafted = kept_crafted
+    fresh.hero.total_gold_earned = kept_gold_total
+    fresh.hero.total_spells_cast = kept_spells_cast
+    fresh.hero.max_rift_floor = kept_max_rift
     fresh.rng = kept_rng
+
+    // Bonus de départ des reliques permanentes
+    let r_hammer = get_relic_rank(fresh, RELIC_ANCIENT_HAMMER)
+    if r_hammer > 0 {
+        fresh.village.forge_lvl = std.num.min(1 + r_hammer, 5).to_u32()
+        fresh.hero.forge_level = 1 + r_hammer
+    }
+    let r_grimoire = get_relic_rank(fresh, RELIC_ETERNAL_GRIMOIRE)
+    if r_grimoire > 0 {
+        for i in 0..fresh.spells.len() {
+            if i < kept_spells.len() && kept_spells[i].rank > 0u32 {
+                fresh.spells[i].rank = 1u32
+            }
+        }
+    }
+    let r_heroic = get_relic_rank(fresh, RELIC_HEROIC_START)
+    if r_heroic > 0 {
+        fresh.hero.gold += 250 * r_heroic
+        fresh.hero.level = 1 + (2 * r_heroic)
+        fresh.hero.attr_points = (fresh.hero.level - 1) * 2
+        fresh.hero.talent_points = fresh.hero.level / 2
+    }
+
+    let st = calc_stats(fresh)
+    fresh.hero.hp = st.max_hp
+    fresh.hero.mp = st.max_mp
     eng.save = move fresh
     eng.last_crafted = .None
     push_event(mut eng, FX_ASCEND, gain, true, 0u32, 0u32, "+$gain Éclats !")
     set_msg(mut eng, "Ascension accomplie ! +$gain Éclats d'Éternité permanents !")
+    check_achievements(mut eng)
     true
 }

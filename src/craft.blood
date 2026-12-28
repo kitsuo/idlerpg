@@ -149,13 +149,13 @@ priv fn rarity_mult_bps(rarity: u32) -> u64 {
     }
 }
 
-priv fn roll_craft_rarity(mut r: Rng, forge_lvl: u32, mastery: u64, catalyst: u32) -> u32 {
-    let bonus = (forge_lvl.to_u64() * 320) + (mastery * 180) + (if catalyst == CAT_FORTUNE { 1800 } else if catalyst != CAT_NONE { 600 } else { 0 })
+priv fn roll_craft_rarity(mut r: Rng, forge_lvl: u32, mastery: u64, catalyst: u32, quality_bonus: u64) -> u32 {
+    let bonus = (forge_lvl.to_u64() * 320) + (mastery * 180) + quality_bonus + (if catalyst == CAT_FORTUNE { 1800 } else if catalyst != CAT_NONE { 600 } else { 0 })
     let roll = r.range_u64(0, 9999)
-    let leg_thr = std.num.min(180 + (bonus / 4), 2200)
-    let epi_thr = std.num.min(850 + (bonus / 2), 4500)
-    let rar_thr = std.num.min(2600 + bonus, 7200)
-    let unc_thr = std.num.min(6000 + bonus, 9200)
+    let leg_thr = std.num.min(180 + (bonus / 4), 2600)
+    let epi_thr = std.num.min(850 + (bonus / 2), 5000)
+    let rar_thr = std.num.min(2600 + bonus, 7600)
+    let unc_thr = std.num.min(6000 + bonus, 9400)
     if roll < leg_thr { RARITY_LEGENDARY }
     else if roll < epi_thr { RARITY_EPIC }
     else if roll < rar_thr { RARITY_RARE }
@@ -353,7 +353,7 @@ pub fn build_equipment_item(
     let set_id = compute_set_for_recipe(tier, catalyst)
     let sell_val = std.num.max(mul_bps(18 + (tier.to_u64() * 42) + (p * 2), rm), 10)
 
-    EquipmentItem {
+    let it = EquipmentItem {
         id: id,
         name: full_name,
         slot: slot,
@@ -363,6 +363,9 @@ pub fn build_equipment_item(
         catalyst: catalyst,
         set_id: set_id,
         enhance_level: 0u32,
+        socket_gem: GEM_NONE,
+        masterwork: false,
+        score: 0,
         atk: atk,
         mag: mag,
         def: def,
@@ -379,6 +382,8 @@ pub fn build_equipment_item(
         locked: false,
         affix_summary: affix_text,
     }
+    it.score = compute_item_score(it.clone())
+    it
 }
 
 pub fn craft_equipment(mut eng: GameEngine, slot: u32, weapon_kind: u32, tier: u32, catalyst: u32) -> bool {
@@ -399,15 +404,62 @@ pub fn craft_equipment(mut eng: GameEngine, slot: u32, weapon_kind: u32, tier: u
         set_msg(mut eng, "Forge Niv. ${cost.forge_req} requise.")
         return false
     }
-    if !has_reqs(eng.save, cost.gold, cost.reqs) {
+    let t_genius = get_talent_rank(eng.save, TALENT_FORGE_GENIUS)
+    let r_hammer = get_relic_rank(eng.save, RELIC_ANCIENT_HAMMER)
+    let cost_mult = std.num.clamp(sub_sat(10_000, t_genius * 500), 5000, 10_000)
+    let gold_needed = mul_bps(cost.gold, cost_mult)
+    if !has_reqs(eng.save, gold_needed, cost.reqs) {
         set_msg(mut eng, "Or ou matériaux insuffisants.")
         return false
     }
-    spend_reqs(mut eng.save, cost.gold, cost.reqs)
-    let rarity = roll_craft_rarity(mut eng.save.rng, eng.save.village.forge_lvl, eng.save.hero.forge_level, catalyst)
+    spend_reqs(mut eng.save, gold_needed, cost.reqs)
+
+    let quality_bonus = (t_genius * 350) + (r_hammer * 500)
+    let rarity: u32 = RARITY_COMMON
+    if eng.save.hero.forge_pity >= 10u32 {
+        rarity = if eng.save.rng.chance_bps(3000) { RARITY_LEGENDARY } else { RARITY_EPIC }
+        eng.save.hero.forge_pity = 0u32
+    } else {
+        rarity = roll_craft_rarity(mut eng.save.rng, eng.save.village.forge_lvl, eng.save.hero.forge_level, catalyst, quality_bonus)
+        if rarity >= RARITY_EPIC {
+            eng.save.hero.forge_pity = 0u32
+        } else {
+            eng.save.hero.forge_pity += 1u32
+        }
+    }
+
     let id = eng.save.next_item_id
     eng.save.next_item_id += 1
     let item = build_equipment_item(mut eng.save.rng, id, slot, weapon_kind, tier, rarity, catalyst)
+    // Bonus de qualité du talent & relique sur les stats de base
+    let stat_q = 10_000 + (t_genius * 1000) + (r_hammer * 1500)
+    if stat_q > 10_000 {
+        item.atk = mul_bps(item.atk, stat_q)
+        item.mag = mul_bps(item.mag, stat_q)
+        item.def = mul_bps(item.def, stat_q)
+        item.hp = mul_bps(item.hp, stat_q)
+        item.mp = mul_bps(item.mp, stat_q)
+    }
+
+    // Chance de Chef-d'œuvre (+20% stats, commence à +2 !)
+    let mw_chance = std.num.min(600 + (eng.save.hero.forge_level * 50) + (r_hammer * 200), 2500)
+    let is_mw = eng.save.rng.chance_bps(mw_chance)
+    if is_mw {
+        item.masterwork = true
+        item.enhance_level = 2u32
+        item.atk = mul_bps(item.atk, 12_000)
+        item.mag = mul_bps(item.mag, 12_000)
+        item.def = mul_bps(item.def, 12_000)
+        item.hp = mul_bps(item.hp, 12_000)
+        item.mp = mul_bps(item.mp, 12_000)
+        item.sell_value = mul_bps(item.sell_value, 14_000)
+        item.name = "${item.name} ★"
+    }
+    item.score = compute_item_score(item)
+    if item.rarity == RARITY_LEGENDARY {
+        eng.save.hero.total_legendaries += 1
+    }
+
     eng.last_crafted = .Some(item.clone())
     eng.save.hero.total_crafted += 1
     advance_quests(mut eng, QUEST_CRAFT, 0u32, 1)
@@ -419,8 +471,14 @@ pub fn craft_equipment(mut eng: GameEngine, slot: u32, weapon_kind: u32, tier: u
     if eng.save.hero.equipped_ids[slot.to_u64()] == 0 {
         eng.save.hero.equipped_ids[slot.to_u64()] = id
     }
-    push_event(mut eng, FX_CRAFT, item_rar.to_u64(), item_rar >= RARITY_EPIC, 0u32, item_rar, item_name)
-    set_msg(mut eng, "Forgé : $item_name (${rarity_name(item_rar)}) !")
+    if is_mw {
+        push_event(mut eng, FX_MASTERWORK, item_rar.to_u64(), true, 0u32, item_rar, "CHEF-D'ŒUVRE : $item_name")
+        set_msg(mut eng, "CHEF-D'ŒUVRE ! Forgé : $item_name (+2, +20% stats) !")
+    } else {
+        push_event(mut eng, FX_CRAFT, item_rar.to_u64(), item_rar >= RARITY_EPIC, 0u32, item_rar, item_name)
+        set_msg(mut eng, "Forgé : $item_name (${rarity_name(item_rar)}) !")
+    }
+    check_achievements(mut eng)
     true
 }
 
@@ -458,6 +516,8 @@ pub fn enhance_equipment(mut eng: GameEngine, item_id: u64) -> bool {
     spend_reqs(mut eng.save, gold, reqs)
     eng.save.inventory[idx].enhance_level += 1u32
     eng.save.inventory[idx].sell_value = mul_bps(eng.save.inventory[idx].sell_value, 11_500)
+    let new_score = compute_item_score(eng.save.inventory[idx].clone())
+    eng.save.inventory[idx].score = new_score
     let nl = eng.save.inventory[idx].enhance_level
     let nm = eng.save.inventory[idx].name.clone()
     grant_forge_xp(mut eng, 12 + (nl.to_u64() * 6))
@@ -495,7 +555,21 @@ pub fn reforge_equipment(mut eng: GameEngine, item_id: u64, catalyst: u32) -> bo
     let rar = if eng.save.rng.chance_bps(1800) && old.rarity < RARITY_LEGENDARY { old.rarity + 1u32 } else { old.rarity }
     let rebuilt = build_equipment_item(mut eng.save.rng, old.id, old.slot, old.weapon_kind, old.tier, rar, catalyst)
     rebuilt.enhance_level = old.enhance_level
+    rebuilt.socket_gem = old.socket_gem
+    rebuilt.masterwork = old.masterwork
+    if old.masterwork {
+        rebuilt.atk = mul_bps(rebuilt.atk, 12_000)
+        rebuilt.mag = mul_bps(rebuilt.mag, 12_000)
+        rebuilt.def = mul_bps(rebuilt.def, 12_000)
+        rebuilt.hp = mul_bps(rebuilt.hp, 12_000)
+        rebuilt.mp = mul_bps(rebuilt.mp, 12_000)
+        rebuilt.name = "${rebuilt.name} ★"
+    }
     rebuilt.locked = old.locked
+    rebuilt.score = compute_item_score(rebuilt)
+    if rar == RARITY_LEGENDARY && old.rarity < RARITY_LEGENDARY {
+        eng.save.hero.total_legendaries += 1
+    }
     let nm = rebuilt.name.clone()
     let replaced = try {
         let _ = std.Vec.replace(mut eng.save.inventory, idx, move rebuilt)?
@@ -510,6 +584,7 @@ pub fn reforge_equipment(mut eng: GameEngine, item_id: u64, catalyst: u32) -> bo
     grant_forge_xp(mut eng, 16)
     push_event(mut eng, FX_CRAFT, rar.to_u64(), rar >= RARITY_EPIC, 0u32, rar, "Reforgé : $nm")
     set_msg(mut eng, "Reforgé : $nm (${rarity_name(rar)}) !")
+    check_achievements(mut eng)
     true
 }
 

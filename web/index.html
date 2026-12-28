@@ -37,14 +37,25 @@
         <div id="float-layer" class="float-layer"></div>
 
         <div class="stage-top-overlay">
-          <div id="stage-zone-chip" class="zone-chip"><strong>Valbrume</strong> • Village</div>
+          <div class="stage-left-chips">
+            <div id="stage-zone-chip" class="zone-chip"><strong>Valbrume</strong> • Village</div>
+            <div class="stage-mini-row">
+              <button id="stage-stance-pill" class="mini-pill" type="button" title="Changer de posture de combat">Équilibrée</button>
+              <span id="stage-streak-badge" class="mini-pill streak-pill" style="display:none">0× série</span>
+            </div>
+          </div>
           <div id="monster-bar-wrap" class="monster-bar-wrap" style="display:none">
             <div class="monster-name-row">
               <span class="name-wrap" id="monster-name">Slime</span>
               <span id="monster-tags" class="monster-tags"></span>
             </div>
+            <div id="monster-variant-badge" class="variant-sub" style="display:none"></div>
             <div class="bar-box compact">
               <div id="monster-hp-fill" class="bar-fill bar-enemy" style="width:100%"></div>
+            </div>
+            <div id="boss-charge-wrap" class="boss-charge-wrap" style="display:none">
+              <div id="boss-charge-fill" class="boss-charge-fill" style="width:0%"></div>
+              <span class="boss-charge-txt">Tapez pour contrer !</span>
             </div>
             <div style="font-size:10px;color:#efe0c6;margin-top:2px;text-align:right;font-weight:700" id="monster-hp-txt">0 / 0</div>
           </div>

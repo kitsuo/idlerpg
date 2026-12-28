@@ -145,3 +145,156 @@ test "save round-trip and offline gains work" {
     let _ = prepare_snapshot(mut eng2)
     assert eng2.snapshot_buf.len() > 200
 }
+
+test "attributes, talents, and reset work properly" {
+    let eng = engine_new(1001)
+    let base_st = calc_stats(eng.save)
+    grant_xp(mut eng, xp_for_level(1) + xp_for_level(2) + 5)
+    assert eng.save.hero.level >= 2
+    assert eng.save.hero.attr_points >= 2
+    assert eng.save.hero.talent_points >= 1
+    assert allocate_attribute(mut eng, 0u32, 2)
+    let str_st = calc_stats(eng.save)
+    assert str_st.atk > base_st.atk
+    assert upgrade_talent(mut eng, TALENT_CRIT_DMG.to_u32())
+    let tal_st = calc_stats(eng.save)
+    assert tal_st.crit_dmg_bps > 17_500
+    assert reset_attributes(mut eng)
+    assert reset_talents(mut eng)
+    assert eng.save.hero.attr_str == 0
+    assert eng.save.hero.talents[0] == 0u32
+}
+
+test "stances, elemental reactions, echo, and boss charge counter" {
+    let eng = engine_new(2002)
+    eng.save.hero.level = 20
+    eng.save.village.tower_lvl = 5u32
+    eng.save.hero.gold = 50_000
+    eng.save.materials[MAT_EMBER_HEART.to_u64()] = 10
+    eng.save.materials[MAT_FROST_CORE.to_u64()] = 10
+    eng.save.materials[MAT_ARCANE_ESSENCE.to_u64()] = 20
+    eng.save.hero.mp = 200
+    let bal_st = calc_stats(eng.save)
+    eng.save.combat.stance = STANCE_OFFENSIVE
+    let off_st = calc_stats(eng.save)
+    assert off_st.atk > bal_st.atk
+    eng.save.combat.stance = STANCE_DEFENSIVE
+    let def_st = calc_stats(eng.save)
+    assert def_st.def > bal_st.def
+    assert def_st.dodge_bps > bal_st.dodge_bps
+    eng.save.combat.stance = STANCE_BALANCED
+
+    assert learn_or_upgrade_spell(mut eng, SPELL_FIREBALL)
+    assert set_hotbar_spell(mut eng, 1, SPELL_FIREBALL)
+    assert travel_to_zone(mut eng, ZONE_MEADOW)
+    eng.save.combat.monster_hp = 50_000
+    eng.save.combat.monster_max_hp = 50_000
+    eng.save.combat.monster_slow_ms = 5000u32
+    assert trigger_spell(mut eng, 1, false)
+    assert eng.save.hero.total_reactions >= 1
+    assert eng.save.combat.monster_shatter_ms > 0u32
+
+    // Contre de charge de Boss
+    eng.save.combat.monster_is_boss = true
+    eng.save.combat.boss_charge_ms = 1000u32
+    eng.save.combat.tap_cd_ms = 0u32
+    assert tap_attack(mut eng)
+    assert eng.save.combat.boss_charge_ms == 0u32
+    assert eng.save.combat.monster_stun_ms > 0u32
+}
+
+test "gem socketing, forge pity, transmutation, and bag QoL" {
+    let eng = engine_new(3003)
+    eng.save.hero.gold = 20_000
+    eng.save.materials[MAT_OAK_WOOD.to_u64()] = 30
+    eng.save.materials[MAT_SLIME_GEL.to_u64()] = 30
+    eng.save.materials[MAT_EMBER_HEART.to_u64()] = 5
+    eng.save.materials[MAT_ARCANE_ESSENCE.to_u64()] = 20
+    let sword_id = eng.save.inventory[0].id
+    let before_atk = calc_stats(eng.save).atk
+    assert socket_gem(mut eng, sword_id, GEM_RUBY)
+    assert calc_stats(eng.save).atk > before_atk
+    assert transmute_material(mut eng, 0u32)
+
+    // Pity garanti Épique+ à 10
+    eng.save.hero.forge_pity = 10u32
+    assert craft_equipment(mut eng, SLOT_HELMET, WEAPON_SWORD, TIER_WOOD, CAT_NONE)
+    let crafted_idx = eng.save.inventory.len() - 1
+    assert eng.save.inventory[crafted_idx].rarity >= RARITY_EPIC
+    assert eng.save.hero.forge_pity == 0u32
+
+    // Meilleur équipement & recyclage de masse
+    let junk = build_equipment_item(mut eng.save.rng, 998, SLOT_BOOTS, WEAPON_SWORD, TIER_WOOD, RARITY_COMMON, CAT_NONE)
+    let good = build_equipment_item(mut eng.save.rng, 999, SLOT_BOOTS, WEAPON_SWORD, TIER_IRON, RARITY_RARE, CAT_WIND)
+    eng.save.inventory.push(move junk)
+    eng.save.inventory.push(move good)
+    assert equip_best_gear(mut eng)
+    assert eng.save.hero.equipped_ids[SLOT_BOOTS.to_u64()] == 999
+    assert salvage_all_unlocked(mut eng)
+    assert find_item_index(eng.save.inventory, 998) is .None
+}
+
+test "market hot demand, traveling merchant, tavern feast, pets, and expeditions" {
+    let eng = engine_new(4004)
+    eng.save.hero.gold = 5000
+    let hot_id = eng.save.village.market_hot_a
+    eng.save.materials[hot_id.to_u64()] = 5
+    let st = calc_stats(eng.save)
+    let normal_total = std.num.max(mul_bps(mat_def(hot_id).sell_price, st.sell_bps), 1) * 5
+    let g0 = eng.save.hero.gold
+    assert sell_material(mut eng, hot_id, 5)
+    assert (eng.save.hero.gold - g0) > normal_total
+
+    assert buy_shop_offer(mut eng, 0)
+    assert refresh_shop(mut eng)
+    assert buy_tavern_feast(mut eng)
+    assert eng.save.buffs.feast_ms == 300_000u32
+
+    // Pet XP & Expédition
+    eng.save.hero.unlocked_pets[PET_WOLF.to_u64()] = true
+    eng.save.hero.active_pet = PET_WOLF
+    grant_pet_xp(mut eng, PET_WOLF, 200)
+    assert eng.save.hero.pet_levels[PET_WOLF.to_u64()] >= 2u32
+    assert start_expedition(mut eng, 0, ZONE_MEADOW, false)
+    tick_village_timers(mut eng, 125_000u32)
+    assert eng.save.village.expeditions[0].ready
+    let g1 = eng.save.hero.gold
+    assert claim_expedition(mut eng, 0)
+    assert eng.save.hero.gold > g1
+}
+
+test "infinite rift, ascension relics, and achievements" {
+    let eng = engine_new(5005)
+    assert !rift_unlocked(eng.save)
+    eng.save.village.boss_cleared[2] = true
+    eng.save.hero.best_zone = 3u32
+    assert rift_unlocked(eng.save)
+    assert enter_rift(mut eng, 1u32)
+    assert eng.save.combat.in_rift
+    assert eng.save.combat.rift_floor == 1u32
+    eng.save.hero.level = 30
+    eng.save.hero.ascension_shards = 10
+    eng.save.hero.lifetime_shards = 10
+    eng.save.hero.total_kills = 30
+    check_achievements(mut eng)
+    assert eng.save.hero.achievements[0]
+    assert buy_relic(mut eng, RELIC_HEROIC_START.to_u32())
+    assert perform_ascension(mut eng)
+    assert eng.save.hero.level >= 3
+    assert eng.save.hero.achievements[0]
+}
+
+test "v1 save migrates cleanly to v2" {
+    let v1_json = "{\"version\":1,\"hero\":{\"name\":\"Aldéric\",\"level\":6,\"gold\":250,\"ascension_shards\":2,\"best_zone\":2},\"combat\":{\"zone_id\":0,\"in_village\":true},\"inventory\":[{\"id\":1,\"name\":\"Vieille Épée\",\"slot\":0,\"atk\":15}]}"
+    let eng = engine_new(77)
+    let ok = import_save_bytes(mut eng, std.bytes.of_str(v1_json))
+    assert ok == 1u32
+    assert eng.save.version == 2u32
+    assert eng.save.hero.attr_points == 10
+    assert eng.save.hero.talent_points == 3
+    assert eng.save.hero.lifetime_shards == 2
+    assert eng.save.inventory[0].score > 0
+    assert eng.save.village.expeditions.len() == EXPEDITION_SLOTS
+    assert eng.save.village.shop_offers.len() == 3
+}
+
