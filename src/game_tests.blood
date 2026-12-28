@@ -1,0 +1,147 @@
+namespace valbrume
+
+test "rng is deterministic and stays in bounds" {
+    let r1 = Rng.new(12345)
+    let r2 = Rng.new(12345)
+    for _ in 0..20 {
+        let a = r1.range_u64(5, 19)
+        let b = r2.range_u64(5, 19)
+        assert a == b
+        assert a >= 5 && a <= 19
+    }
+}
+
+test "initial state starts in Valbrume with starter gear and quests" {
+    let eng = engine_new(42)
+    assert eng.save.combat.in_village
+    assert eng.save.combat.zone_id == ZONE_VILLAGE
+    assert eng.save.inventory.len() == 2
+    assert eng.save.quests.len() == 4
+    let st = calc_stats(eng.save)
+    assert st.atk > 14 && st.max_hp > 140
+}
+
+test "adventure combat defeats monsters, loots materials, and sells at market" {
+    let eng = engine_new(777)
+    // Équipe une arme solide pour simuler rapidement
+    eng.save.hero.level = 5
+    eng.save.hero.hp = 400
+    assert travel_to_zone(mut eng, ZONE_MEADOW)
+    assert !eng.save.combat.in_village
+    assert eng.save.combat.monster_alive
+    // Tap attaque & ticks pour vaincre plusieurs monstres
+    for _ in 0..120 {
+        let _ = tap_attack(mut eng)
+        let _ = tick_engine(mut eng, 200u32)
+    }
+    assert eng.save.hero.total_kills > 0
+    // Retour au village et vente
+    assert travel_to_zone(mut eng, ZONE_VILLAGE)
+    let before = eng.save.hero.gold
+    let loot_val = calc_loot_value(eng.save, false)
+    assert loot_val > 0
+    assert sell_all_loot(mut eng, false)
+    assert eng.save.hero.gold > before
+}
+
+test "crafting, enhancing, reforging, and salvaging work across archetypes" {
+    let eng = engine_new(99)
+    eng.save.hero.gold = 20_000
+    eng.save.village.forge_lvl = 5u32
+    eng.save.materials[MAT_MITHRIL_ORE.to_u64()] = 20
+    eng.save.materials[MAT_SOLAR_SEAL.to_u64()] = 10
+    eng.save.materials[MAT_EMBER_HEART.to_u64()] = 10
+    eng.save.materials[MAT_ARCANE_ESSENCE.to_u64()] = 30
+    eng.save.materials[MAT_COPPER_ORE.to_u64()] = 20
+    eng.save.materials[MAT_GOBLIN_FANG.to_u64()] = 20
+    eng.save.materials[MAT_SHADOW_CLOTH.to_u64()] = 20
+
+    assert craft_equipment(mut eng, SLOT_WEAPON, WEAPON_STAFF, TIER_MITHRIL, CAT_EMBER)
+    assert eng.save.inventory.len() == 3
+    let crafted_id = eng.save.inventory[2].id
+    assert equip_item(mut eng, crafted_id)
+    assert enhance_equipment(mut eng, crafted_id)
+    assert eng.save.inventory[2].enhance_level == 1u32
+    assert reforge_equipment(mut eng, crafted_id, CAT_EMBER)
+    assert unequip_slot(mut eng, SLOT_WEAPON)
+    assert salvage_equipment(mut eng, crafted_id)
+    assert eng.save.inventory.len() == 2
+}
+
+test "set bonuses activate at 2 and 4 pieces" {
+    let eng = engine_new(5)
+    let s1 = build_equipment_item(mut eng.save.rng, 10, SLOT_WEAPON, WEAPON_SWORD, TIER_IRON, RARITY_RARE, CAT_WIND)
+    let s2 = build_equipment_item(mut eng.save.rng, 11, SLOT_HELMET, WEAPON_SWORD, TIER_IRON, RARITY_RARE, CAT_WIND)
+    let s3 = build_equipment_item(mut eng.save.rng, 12, SLOT_ARMOR, WEAPON_SWORD, TIER_IRON, RARITY_RARE, CAT_WIND)
+    let s4 = build_equipment_item(mut eng.save.rng, 13, SLOT_BOOTS, WEAPON_SWORD, TIER_IRON, RARITY_RARE, CAT_WIND)
+    assert s1.set_id == SET_SYLVOMBRE
+    let base_st = calc_stats(eng.save)
+    eng.save.inventory.push(move s1)
+    eng.save.inventory.push(move s2)
+    eng.save.inventory.push(move s3)
+    eng.save.inventory.push(move s4)
+    assert equip_item(mut eng, 10)
+    assert equip_item(mut eng, 11)
+    let st2 = calc_stats(eng.save)
+    assert st2.set_sylvombre == 2u32
+    assert st2.crit_bps > base_st.crit_bps
+    assert equip_item(mut eng, 12)
+    assert equip_item(mut eng, 13)
+    let st4 = calc_stats(eng.save)
+    assert st4.set_sylvombre == 4u32
+    assert st4.lifesteal_bps >= 800
+}
+
+test "learning and casting spectacular spells consumes mana and deals damage" {
+    let eng = engine_new(111)
+    eng.save.hero.level = 45
+    eng.save.village.tower_lvl = 6u32
+    eng.save.hero.gold = 50_000
+    eng.save.materials[MAT_DRACONIUM_INGOT.to_u64()] = 10
+    eng.save.hero.mp = 200
+    assert learn_or_upgrade_spell(mut eng, SPELL_SUPERNOVA)
+    assert set_hotbar_spell(mut eng, 1, SPELL_SUPERNOVA)
+    assert travel_to_zone(mut eng, ZONE_MEADOW)
+    let before_hp = eng.save.combat.monster_hp
+    let before_kills = eng.save.hero.total_kills
+    assert trigger_spell(mut eng, 1, false)
+    assert eng.save.spells[SPELL_SUPERNOVA.to_u64()].cooldown_ms > 0u32
+    assert eng.save.hero.total_spells_cast == 1
+    assert eng.save.hero.total_kills > before_kills || eng.save.combat.monster_hp < before_hp
+}
+
+test "boss kill unlocks next zone and enables ascension later" {
+    let eng = engine_new(333)
+    eng.save.hero.level = 30
+    eng.save.hero.hp = 2000
+    assert travel_to_zone(mut eng, ZONE_MEADOW)
+    eng.save.combat.wave = 10u32
+    spawn_monster_for_wave(mut eng)
+    assert eng.save.combat.monster_is_boss
+    // Vaincre le boss de la zone 1
+    for _ in 0..80 {
+        if eng.save.hero.best_zone >= 2u32 { break }
+        let _ = tick_engine(mut eng, 200u32)
+    }
+    assert eng.save.hero.best_zone >= 2u32
+    assert calc_ascension_gain(eng.save) > 0
+    assert perform_ascension(mut eng)
+    assert eng.save.hero.ascension_count == 1
+    assert eng.save.hero.ascension_shards > 0
+    assert eng.save.hero.level == 1
+}
+
+test "save round-trip and offline gains work" {
+    let eng = engine_new(888)
+    assert travel_to_zone(mut eng, ZONE_MEADOW)
+    let gains = simulate_offline(mut eng, 300)
+    assert gains > 0
+    assert eng.offline.active
+    let _ = prepare_save(mut eng)
+    let saved_bytes = std.bytes.of_str(eng.save_buf)
+    let eng2 = engine_new(1)
+    assert import_save_bytes(mut eng2, saved_bytes) == 1u32
+    assert eng2.save.hero.total_kills == eng.save.hero.total_kills
+    let _ = prepare_snapshot(mut eng2)
+    assert eng2.snapshot_buf.len() > 200
+}

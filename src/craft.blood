@@ -1,0 +1,572 @@
+namespace valbrume
+
+pub fn tier_forge_req(tier: u32) -> u32 {
+    match tier {
+        0u32 => 1u32,
+        1u32 => 1u32,
+        2u32 => 2u32,
+        3u32 => 3u32,
+        4u32 => 4u32,
+        _ => 5u32,
+    }
+}
+
+pub fn tier_primary_mat(tier: u32) -> u32 {
+    match tier {
+        0u32 => MAT_OAK_WOOD,
+        1u32 => MAT_COPPER_ORE,
+        2u32 => MAT_IRON_ORE,
+        3u32 => MAT_RUNIC_SHARD,
+        4u32 => MAT_MITHRIL_ORE,
+        _ => MAT_DRACONIUM_INGOT,
+    }
+}
+
+pub fn tier_secondary_mat(slot: u32, tier: u32) -> u32 {
+    if tier == 0u32 {
+        return if slot == SLOT_ARMOR || slot == SLOT_BOOTS { MAT_WOLF_PELT } else { MAT_SLIME_GEL }
+    }
+    if tier == 1u32 {
+        return if slot == SLOT_WEAPON { MAT_GOBLIN_FANG } else { MAT_WOLF_PELT }
+    }
+    if tier == 2u32 {
+        return if slot == SLOT_RING { MAT_ARCANE_ESSENCE } else { MAT_VENOM_GLAND }
+    }
+    if tier == 3u32 {
+        return if slot == SLOT_OFFHAND || slot == SLOT_RING { MAT_MIST_CRYSTAL } else { MAT_SHADOW_CLOTH }
+    }
+    if tier == 4u32 {
+        return if slot == SLOT_WEAPON { MAT_SOLAR_SEAL } else { MAT_MIST_CRYSTAL }
+    }
+    if slot == SLOT_WEAPON { MAT_SOLAR_SEAL } else { MAT_DRAGON_SCALE }
+}
+
+pub fn catalyst_mat(cat: u32) -> Option<MatReq> {
+    match cat {
+        1u32 => .Some(MatReq { mat_id: MAT_EMBER_HEART, qty: 1 }),
+        2u32 => .Some(MatReq { mat_id: MAT_FROST_CORE, qty: 1 }),
+        3u32 => .Some(MatReq { mat_id: MAT_OAK_WOOD, qty: 6 }),
+        4u32 => .Some(MatReq { mat_id: MAT_SHADOW_CLOTH, qty: 2 }),
+        5u32 => .Some(MatReq { mat_id: MAT_SOLAR_SEAL, qty: 1 }),
+        _ => .None,
+    }
+}
+
+pub fn compute_set_for_recipe(tier: u32, cat: u32) -> u32 {
+    if tier == 1u32 || tier == 2u32 {
+        if cat == CAT_WIND { return SET_SYLVOMBRE }
+        if cat == CAT_OAK { return SET_IRONRED }
+    }
+    if tier == 3u32 {
+        if cat == CAT_FROST { return SET_MISTS }
+        if cat == CAT_OAK { return SET_IRONRED }
+        if cat == CAT_WIND { return SET_SYLVOMBRE }
+    }
+    if tier == 4u32 {
+        if cat == CAT_FROST { return SET_MISTS }
+        if cat == CAT_EMBER { return SET_DRAGONSLAYER }
+        if cat == CAT_FORTUNE { return SET_DRAGONSLAYER }
+    }
+    if tier >= 5u32 {
+        if cat == CAT_FROST { return SET_MISTS }
+        return SET_DRAGONSLAYER
+    }
+    SET_NONE
+}
+
+pub fn craft_recipe_cost(slot: u32, weapon_kind: u32, tier: u32, catalyst: u32) -> CraftCost {
+    if slot.to_u64() >= SLOT_COUNT || tier.to_u64() >= TIER_COUNT || catalyst.to_u64() >= CAT_COUNT {
+        return CraftCost { valid: false }
+    }
+    let t = tier.to_u64()
+    let base_gold: u64 = match tier {
+        0u32 => 25,
+        1u32 => 65,
+        2u32 => 165,
+        3u32 => 420,
+        4u32 => 1050,
+        _ => 2600,
+    }
+    let slot_gold_mult: u64 = match slot {
+        0u32 => 12_000,
+        3u32 => 11_500,
+        1u32 => 10_000,
+        2u32 => 9500,
+        4u32 => 9000,
+        _ => 11_000,
+    }
+    let gold = mul_bps(base_gold, slot_gold_mult) + (if catalyst != CAT_NONE { 40 * (t + 1) } else { 0 })
+    let p_qty: u64 = match slot {
+        0u32 => if weapon_kind == WEAPON_HAMMER { 6 + t } else { 4 + t },
+        3u32 => 5 + t,
+        2u32 => 3 + t,
+        1u32 => 4 + t,
+        4u32 => 3 + t,
+        _ => 2 + t,
+    }
+    let s_qty: u64 = 2 + (t / 2)
+    let reqs: Vec<MatReq> = [
+        MatReq { mat_id: tier_primary_mat(tier), qty: p_qty },
+        MatReq { mat_id: tier_secondary_mat(slot, tier), qty: s_qty },
+    ]
+    if slot == SLOT_WEAPON && weapon_kind == WEAPON_STAFF {
+        reqs.push(MatReq { mat_id: MAT_ARCANE_ESSENCE, qty: 1 + t })
+    }
+    if slot == SLOT_RING && tier >= 1u32 {
+        reqs.push(MatReq { mat_id: MAT_ARCANE_ESSENCE, qty: 1 + (t / 2) })
+    }
+    let cat_opt = catalyst_mat(catalyst)
+    if cat_opt is .Some(cm) {
+        reqs.push(cm)
+    }
+    CraftCost {
+        valid: true,
+        forge_req: tier_forge_req(tier),
+        gold: gold,
+        reqs: move reqs,
+        set_id: compute_set_for_recipe(tier, catalyst),
+    }
+}
+
+priv fn tier_power(tier: u32) -> u64 {
+    match tier {
+        0u32 => 10,
+        1u32 => 20,
+        2u32 => 38,
+        3u32 => 68,
+        4u32 => 118,
+        _ => 205,
+    }
+}
+
+priv fn rarity_mult_bps(rarity: u32) -> u64 {
+    match rarity {
+        0u32 => 10_000,
+        1u32 => 11_800,
+        2u32 => 14_000,
+        3u32 => 16_800,
+        _ => 20_500,
+    }
+}
+
+priv fn roll_craft_rarity(mut r: Rng, forge_lvl: u32, mastery: u64, catalyst: u32) -> u32 {
+    let bonus = (forge_lvl.to_u64() * 320) + (mastery * 180) + (if catalyst == CAT_FORTUNE { 1800 } else if catalyst != CAT_NONE { 600 } else { 0 })
+    let roll = r.range_u64(0, 9999)
+    let leg_thr = std.num.min(180 + (bonus / 4), 2200)
+    let epi_thr = std.num.min(850 + (bonus / 2), 4500)
+    let rar_thr = std.num.min(2600 + bonus, 7200)
+    let unc_thr = std.num.min(6000 + bonus, 9200)
+    if roll < leg_thr { RARITY_LEGENDARY }
+    else if roll < epi_thr { RARITY_EPIC }
+    else if roll < rar_thr { RARITY_RARE }
+    else if roll < unc_thr { RARITY_UNCOMMON }
+    else { RARITY_COMMON }
+}
+
+priv fn item_prefix(catalyst: u32, rarity: u32, roll: u64) -> str {
+    if catalyst == CAT_EMBER { return "Flamboyant" }
+    if catalyst == CAT_FROST { return "Glacial" }
+    if catalyst == CAT_OAK { return "Sylvestre" }
+    if catalyst == CAT_WIND { return "Zéphyrien" }
+    if catalyst == CAT_FORTUNE { return "Doré" }
+    match rarity {
+        4u32 => "Mythique",
+        3u32 => "Souverain",
+        2u32 => if (roll % 2) == 0 { "Vaillant" } else { "Runique" },
+        1u32 => "Affûté",
+        _ => "Solide",
+    }
+}
+
+priv fn item_suffix(roll: u64, slot: u32) -> str {
+    if slot == SLOT_RING {
+        match roll % 4 {
+            0 => "du Sage",
+            1 => "de Fortune",
+            2 => "du Titan",
+            _ => "du Phénix",
+        }
+    } else {
+        match roll % 5 {
+            0 => "de Valbrume",
+            1 => "du Lion",
+            2 => "de l'Aube",
+            3 => "du Rempart",
+            _ => "d'Éternité",
+        }
+    }
+}
+
+pub fn build_equipment_item(
+    mut r: Rng,
+    id: u64,
+    slot: u32,
+    weapon_kind: u32,
+    tier: u32,
+    rarity: u32,
+    catalyst: u32,
+) -> EquipmentItem {
+    let p = tier_power(tier)
+    let rm = rarity_mult_bps(rarity)
+    let bp = mul_bps(p, rm)
+    let variance = r.range_u64(9200, 11_200)
+    let v = mul_bps(bp, variance)
+
+    let atk: u64 = 0
+    let mag: u64 = 0
+    let def: u64 = 0
+    let hp: u64 = 0
+    let mp: u64 = 0
+    let crit_bps: u64 = 0
+    let speed_bps: u64 = 0
+    let gold_bps: u64 = 0
+    let loot_bps: u64 = 0
+    let lifesteal_bps: u64 = 0
+    let mp_regen: u64 = 0
+    let cd_bps: u64 = 0
+
+    let wk = if slot == SLOT_WEAPON { weapon_kind } else { WEAPON_SWORD }
+    if slot == SLOT_WEAPON {
+        match wk {
+            0u32 => { // Épée : équilibrée + crit
+                atk = v
+                crit_bps = 250 + (rarity.to_u64() * 110)
+                speed_bps = 250
+            }
+            1u32 => { // Hache : lourd ATK + saignement passif
+                atk = mul_bps(v, 11_800)
+                hp = v
+                speed_bps = 0
+            }
+            2u32 => { // Dagues : rapide + crit + double frappe
+                atk = mul_bps(v, 8600)
+                speed_bps = 2200 + (rarity.to_u64() * 250)
+                crit_bps = 600 + (rarity.to_u64() * 180)
+            }
+            3u32 => { // Bâton : MAG + MP + cd
+                atk = mul_bps(v, 4200)
+                mag = mul_bps(v, 13_200)
+                mp = 18 + (tier.to_u64() * 12)
+                mp_regen = 1 + (tier.to_u64() / 2)
+                cd_bps = 350 + (rarity.to_u64() * 120)
+            }
+            _ => { // Marteau : énorme ATK + DEF + étourdissement
+                atk = mul_bps(v, 12_500)
+                def = mul_bps(v, 3800)
+                hp = mul_bps(v, 2200)
+            }
+        }
+    } else if slot == SLOT_OFFHAND {
+        def = mul_bps(v, 5500)
+        hp = mul_bps(v, 3800)
+        mag = mul_bps(v, 3200)
+        mp = 10 + (tier.to_u64() * 6)
+    } else if slot == SLOT_HELMET {
+        def = mul_bps(v, 4800)
+        hp = mul_bps(v, 4200)
+        mag = mul_bps(v, 2000)
+    } else if slot == SLOT_ARMOR {
+        def = mul_bps(v, 7600)
+        hp = mul_bps(v, 6800)
+    } else if slot == SLOT_BOOTS {
+        def = mul_bps(v, 3600)
+        hp = mul_bps(v, 2800)
+        speed_bps = 500 + (tier.to_u64() * 160)
+        crit_bps = 120 + (rarity.to_u64() * 70)
+    } else {
+        mag = mul_bps(v, 4500)
+        atk = mul_bps(v, 2500)
+        crit_bps = 250 + (rarity.to_u64() * 100)
+        gold_bps = 600 + (tier.to_u64() * 250) + (rarity.to_u64() * 180)
+        loot_bps = 400 + (tier.to_u64() * 200) + (rarity.to_u64() * 160)
+    }
+
+    // Bonus du catalyseur
+    let cat_note = ""
+    if catalyst == CAT_EMBER {
+        atk += mul_bps(v, 2200)
+        crit_bps += 250
+        cat_note = "Braise"
+    } else if catalyst == CAT_FROST {
+        mag += mul_bps(v, 2400)
+        mp += 12 + (tier.to_u64() * 4)
+        cd_bps += 350
+        cat_note = "Givre"
+    } else if catalyst == CAT_OAK {
+        hp += mul_bps(v, 3600)
+        def += mul_bps(v, 2200)
+        lifesteal_bps += 300
+        cat_note = "Chêne"
+    } else if catalyst == CAT_WIND {
+        speed_bps += 1000
+        crit_bps += 220
+        cat_note = "Vent"
+    } else if catalyst == CAT_FORTUNE {
+        gold_bps += 1500
+        loot_bps += 1200
+        cat_note = "Fortune"
+    }
+
+    // Affixes supplémentaires selon rareté
+    let extra_affixes = rarity.to_u64()
+    let affix_text = cat_note
+    for i in 0..extra_affixes {
+        let pick = r.range_u64(0, 6)
+        match pick {
+            0 => {
+                atk += 3 + (tier.to_u64() * 4) + i
+                if affix_text == "" { affix_text = "+Force" }
+            }
+            1 => {
+                mag += 3 + (tier.to_u64() * 4)
+                if affix_text == "" { affix_text = "+Arcane" }
+            }
+            2 => {
+                hp += 18 + (tier.to_u64() * 22)
+                if affix_text == "" { affix_text = "+Vigueur" }
+            }
+            3 => {
+                crit_bps += 200 + (tier.to_u64() * 40)
+                if affix_text == "" { affix_text = "+Critique" }
+            }
+            4 => {
+                lifesteal_bps += 180 + (tier.to_u64() * 35)
+                if affix_text == "" { affix_text = "+Vampirique" }
+            }
+            5 => {
+                gold_bps += 450 + (tier.to_u64() * 120)
+                if affix_text == "" { affix_text = "+Prospère" }
+            }
+            _ => {
+                mp_regen += 1 + (tier.to_u64() / 3)
+                cd_bps += 150
+                if affix_text == "" { affix_text = "+Lucide" }
+            }
+        }
+    }
+
+    let base_name = if slot == SLOT_WEAPON { weapon_name(wk) } else { slot_name(slot) }
+    let suf = if rarity >= RARITY_RARE { " ${item_suffix(r.next_u64(), slot)}" } else { "" }
+    let pre = if rarity >= RARITY_UNCOMMON || catalyst != CAT_NONE { " ${item_prefix(catalyst, rarity, r.next_u64())}" } else { "" }
+    let full_name = "$base_name ${tier_mat_name(tier)}$pre$suf"
+
+    let set_id = compute_set_for_recipe(tier, catalyst)
+    let sell_val = std.num.max(mul_bps(18 + (tier.to_u64() * 42) + (p * 2), rm), 10)
+
+    EquipmentItem {
+        id: id,
+        name: full_name,
+        slot: slot,
+        weapon_kind: wk,
+        tier: tier,
+        rarity: rarity,
+        catalyst: catalyst,
+        set_id: set_id,
+        enhance_level: 0u32,
+        atk: atk,
+        mag: mag,
+        def: def,
+        hp: hp,
+        mp: mp,
+        crit_bps: crit_bps,
+        speed_bps: speed_bps,
+        gold_bps: gold_bps,
+        loot_bps: loot_bps,
+        lifesteal_bps: lifesteal_bps,
+        mp_regen: mp_regen,
+        cd_bps: cd_bps,
+        sell_value: sell_val,
+        locked: false,
+        affix_summary: affix_text,
+    }
+}
+
+pub fn craft_equipment(mut eng: GameEngine, slot: u32, weapon_kind: u32, tier: u32, catalyst: u32) -> bool {
+    if !eng.save.combat.in_village {
+        set_msg(mut eng, "Retournez à Valbrume pour utiliser la Forge.")
+        return false
+    }
+    if eng.save.inventory.len() >= MAX_INVENTORY {
+        set_msg(mut eng, "Votre sac d'équipement est plein ($MAX_INVENTORY max).")
+        return false
+    }
+    let cost = craft_recipe_cost(slot, weapon_kind, tier, catalyst)
+    if !cost.valid {
+        set_msg(mut eng, "Recette de forge invalide.")
+        return false
+    }
+    if eng.save.village.forge_lvl < cost.forge_req {
+        set_msg(mut eng, "Forge Niv. ${cost.forge_req} requise.")
+        return false
+    }
+    if !has_reqs(eng.save, cost.gold, cost.reqs) {
+        set_msg(mut eng, "Or ou matériaux insuffisants.")
+        return false
+    }
+    spend_reqs(mut eng.save, cost.gold, cost.reqs)
+    let rarity = roll_craft_rarity(mut eng.save.rng, eng.save.village.forge_lvl, eng.save.hero.forge_level, catalyst)
+    let id = eng.save.next_item_id
+    eng.save.next_item_id += 1
+    let item = build_equipment_item(mut eng.save.rng, id, slot, weapon_kind, tier, rarity, catalyst)
+    eng.last_crafted = .Some(item.clone())
+    eng.save.hero.total_crafted += 1
+    advance_quests(mut eng, QUEST_CRAFT, 0u32, 1)
+    grant_forge_xp(mut eng, 20 + (tier.to_u64() * 25) + (rarity.to_u64() * 15))
+    let item_name = item.name.clone()
+    let item_rar = item.rarity
+    eng.save.inventory.push(move item)
+    // Auto-équiper si le slot est vide
+    if eng.save.hero.equipped_ids[slot.to_u64()] == 0 {
+        eng.save.hero.equipped_ids[slot.to_u64()] = id
+    }
+    push_event(mut eng, FX_CRAFT, item_rar.to_u64(), item_rar >= RARITY_EPIC, 0u32, item_rar, item_name)
+    set_msg(mut eng, "Forgé : $item_name (${rarity_name(item_rar)}) !")
+    true
+}
+
+pub fn enhance_cost_gold(it: EquipmentItem) -> u64 {
+    let lvl = it.enhance_level.to_u64() + 1
+    (45 + (it.tier.to_u64() * 65)) * lvl
+}
+
+pub fn enhance_cost_essence(it: EquipmentItem) -> u64 {
+    1 + (it.enhance_level.to_u64() / 2) + (it.tier.to_u64() / 2)
+}
+
+pub fn enhance_equipment(mut eng: GameEngine, item_id: u64) -> bool {
+    if !eng.save.combat.in_village {
+        set_msg(mut eng, "Retournez à Valbrume pour renforcer.")
+        return false
+    }
+    let idx_opt = find_item_index(eng.save.inventory, item_id)
+    let .Some(idx) = idx_opt else {
+        set_msg(mut eng, "Équipement introuvable.")
+        return false
+    }
+    let cur = eng.save.inventory[idx].clone()
+    if cur.enhance_level >= 10u32 {
+        set_msg(mut eng, "Cet équipement est déjà au maximum (+10).")
+        return false
+    }
+    let gold = enhance_cost_gold(cur)
+    let ess = enhance_cost_essence(cur)
+    let reqs: Vec<MatReq> = [MatReq { mat_id: MAT_ARCANE_ESSENCE, qty: ess }]
+    if !has_reqs(eng.save, gold, reqs) {
+        set_msg(mut eng, "Requis : $gold Or et $ess Essence Arcanique.")
+        return false
+    }
+    spend_reqs(mut eng.save, gold, reqs)
+    eng.save.inventory[idx].enhance_level += 1u32
+    eng.save.inventory[idx].sell_value = mul_bps(eng.save.inventory[idx].sell_value, 11_500)
+    let nl = eng.save.inventory[idx].enhance_level
+    let nm = eng.save.inventory[idx].name.clone()
+    grant_forge_xp(mut eng, 12 + (nl.to_u64() * 6))
+    push_event(mut eng, FX_UPGRADE, nl.to_u64(), nl >= 6u32, 0u32, nl, "$nm +$nl")
+    set_msg(mut eng, "$nm renforcé à +$nl !")
+    true
+}
+
+pub fn reforge_equipment(mut eng: GameEngine, item_id: u64, catalyst: u32) -> bool {
+    if !eng.save.combat.in_village {
+        set_msg(mut eng, "Retournez à Valbrume pour reforger.")
+        return false
+    }
+    if catalyst.to_u64() >= CAT_COUNT {
+        set_msg(mut eng, "Catalyseur invalide.")
+        return false
+    }
+    let idx_opt = find_item_index(eng.save.inventory, item_id)
+    let .Some(idx) = idx_opt else {
+        set_msg(mut eng, "Équipement introuvable.")
+        return false
+    }
+    let old = eng.save.inventory[idx].clone()
+    let gold = 50 + (old.tier.to_u64() * 80)
+    let reqs: Vec<MatReq> = [MatReq { mat_id: MAT_ARCANE_ESSENCE, qty: 2 + old.tier.to_u64() }]
+    let cat_opt = catalyst_mat(catalyst)
+    if cat_opt is .Some(cm) {
+        reqs.push(cm)
+    }
+    if !has_reqs(eng.save, gold, reqs) {
+        set_msg(mut eng, "Or ou essences insuffisants pour reforger.")
+        return false
+    }
+    spend_reqs(mut eng.save, gold, reqs)
+    let rar = if eng.save.rng.chance_bps(1800) && old.rarity < RARITY_LEGENDARY { old.rarity + 1u32 } else { old.rarity }
+    let rebuilt = build_equipment_item(mut eng.save.rng, old.id, old.slot, old.weapon_kind, old.tier, rar, catalyst)
+    rebuilt.enhance_level = old.enhance_level
+    rebuilt.locked = old.locked
+    let nm = rebuilt.name.clone()
+    let replaced = try {
+        let _ = std.Vec.replace(mut eng.save.inventory, idx, move rebuilt)?
+        true
+    } catch {
+        NotFound { .. } => false
+    }
+    if !replaced {
+        set_msg(mut eng, "Erreur lors de la reforge.")
+        return false
+    }
+    grant_forge_xp(mut eng, 16)
+    push_event(mut eng, FX_CRAFT, rar.to_u64(), rar >= RARITY_EPIC, 0u32, rar, "Reforgé : $nm")
+    set_msg(mut eng, "Reforgé : $nm (${rarity_name(rar)}) !")
+    true
+}
+
+pub fn salvage_equipment(mut eng: GameEngine, item_id: u64) -> bool {
+    let idx_opt = find_item_index(eng.save.inventory, item_id)
+    let .Some(idx) = idx_opt else {
+        set_msg(mut eng, "Équipement introuvable.")
+        return false
+    }
+    if is_item_equipped(eng.save, item_id) {
+        set_msg(mut eng, "Retirez cet équipement avant de le recycler.")
+        return false
+    }
+    if eng.save.inventory[idx].locked {
+        set_msg(mut eng, "Cet équipement est verrouillé.")
+        return false
+    }
+    let taken: Option<EquipmentItem> = try {
+        .Some(eng.save.inventory.remove(idx)?)
+    } catch {
+        NotFound { .. } => .None
+    }
+    let .Some(it) = taken else {
+        set_msg(mut eng, "Équipement introuvable.")
+        return false
+    }
+    let ess = 1 + it.rarity.to_u64() + (it.tier.to_u64() / 2)
+    let mat_back = tier_primary_mat(it.tier)
+    let qty_back = 1 + (it.tier.to_u64() / 2)
+    eng.save.materials[MAT_ARCANE_ESSENCE.to_u64()] += ess
+    eng.save.materials[mat_back.to_u64()] += qty_back
+    let gold_back = it.sell_value / 2
+    eng.save.hero.gold += gold_back
+    eng.save.hero.total_gold_earned += gold_back
+    push_event(mut eng, FX_SELL, gold_back, false, 0u32, 1u32, "+$ess Ess.")
+    set_msg(mut eng, "Recyclé : +$ess Essence Arcanique, +$qty_back matériau, +$gold_back Or.")
+    true
+}
+
+pub fn brew_potion(mut eng: GameEngine, potion_id: u32) -> bool {
+    if potion_id.to_u64() >= POTION_COUNT {
+        set_msg(mut eng, "Potion inconnue.")
+        return false
+    }
+    if !eng.save.combat.in_village {
+        set_msg(mut eng, "Retournez à Valbrume pour brasser des potions.")
+        return false
+    }
+    let gold = potion_brew_gold(potion_id)
+    let reqs = potion_brew_reqs(potion_id)
+    if !has_reqs(eng.save, gold, reqs) {
+        set_msg(mut eng, "Ingrédients insuffisants pour ${potion_name(potion_id)}.")
+        return false
+    }
+    spend_reqs(mut eng.save, gold, reqs)
+    eng.save.potions[potion_id.to_u64()] += 1
+    push_event(mut eng, FX_POTION, 1, false, potion_id, 0u32, potion_name(potion_id))
+    set_msg(mut eng, "Brassé : 1× ${potion_name(potion_id)} !")
+    true
+}

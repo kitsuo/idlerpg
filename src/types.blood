@@ -1,0 +1,574 @@
+namespace valbrume
+
+// Zones (0 = Village de Valbrume, 1..5 = biomes d'aventure)
+pub const ZONE_VILLAGE: u32 = 0u32
+pub const ZONE_MEADOW: u32 = 1u32
+pub const ZONE_FOREST: u32 = 2u32
+pub const ZONE_MINES: u32 = 3u32
+pub const ZONE_RUINS: u32 = 4u32
+pub const ZONE_CRATER: u32 = 5u32
+pub const ZONE_COUNT: u64 = 6
+
+// Slots d'équipement
+pub const SLOT_WEAPON: u32 = 0u32
+pub const SLOT_OFFHAND: u32 = 1u32
+pub const SLOT_HELMET: u32 = 2u32
+pub const SLOT_ARMOR: u32 = 3u32
+pub const SLOT_BOOTS: u32 = 4u32
+pub const SLOT_RING: u32 = 5u32
+pub const SLOT_COUNT: u64 = 6
+
+// Archétypes d'armes
+pub const WEAPON_SWORD: u32 = 0u32
+pub const WEAPON_AXE: u32 = 1u32
+pub const WEAPON_DAGGERS: u32 = 2u32
+pub const WEAPON_STAFF: u32 = 3u32
+pub const WEAPON_HAMMER: u32 = 4u32
+pub const WEAPON_COUNT: u64 = 5
+
+// Paliers de matériaux
+pub const TIER_WOOD: u32 = 0u32
+pub const TIER_COPPER: u32 = 1u32
+pub const TIER_IRON: u32 = 2u32
+pub const TIER_RUNIC: u32 = 3u32
+pub const TIER_MITHRIL: u32 = 4u32
+pub const TIER_DRACONIUM: u32 = 5u32
+pub const TIER_COUNT: u64 = 6
+
+// Raretés
+pub const RARITY_COMMON: u32 = 0u32
+pub const RARITY_UNCOMMON: u32 = 1u32
+pub const RARITY_RARE: u32 = 2u32
+pub const RARITY_EPIC: u32 = 3u32
+pub const RARITY_LEGENDARY: u32 = 4u32
+
+// Catalyseurs / Runes de forge
+pub const CAT_NONE: u32 = 0u32
+pub const CAT_EMBER: u32 = 1u32
+pub const CAT_FROST: u32 = 2u32
+pub const CAT_OAK: u32 = 3u32
+pub const CAT_WIND: u32 = 4u32
+pub const CAT_FORTUNE: u32 = 5u32
+pub const CAT_COUNT: u64 = 6
+
+// Panoplies (Sets)
+pub const SET_NONE: u32 = 0u32
+pub const SET_SYLVOMBRE: u32 = 1u32
+pub const SET_IRONRED: u32 = 2u32
+pub const SET_MISTS: u32 = 3u32
+pub const SET_DRAGONSLAYER: u32 = 4u32
+
+// Matériaux (18 ressources de butin & artisanat)
+pub const MAT_SLIME_GEL: u32 = 0u32
+pub const MAT_WOLF_PELT: u32 = 1u32
+pub const MAT_OAK_WOOD: u32 = 2u32
+pub const MAT_COPPER_ORE: u32 = 3u32
+pub const MAT_GOBLIN_FANG: u32 = 4u32
+pub const MAT_VENOM_GLAND: u32 = 5u32
+pub const MAT_IRON_ORE: u32 = 6u32
+pub const MAT_RUNIC_SHARD: u32 = 7u32
+pub const MAT_ARCANE_ESSENCE: u32 = 8u32
+pub const MAT_MIST_CRYSTAL: u32 = 9u32
+pub const MAT_MITHRIL_ORE: u32 = 10u32
+pub const MAT_SHADOW_CLOTH: u32 = 11u32
+pub const MAT_DRAGON_SCALE: u32 = 12u32
+pub const MAT_EMBER_HEART: u32 = 13u32
+pub const MAT_FROST_CORE: u32 = 14u32
+pub const MAT_BOSS_CROWN: u32 = 15u32
+pub const MAT_SOLAR_SEAL: u32 = 16u32
+pub const MAT_DRACONIUM_INGOT: u32 = 17u32
+pub const MAT_COUNT: u64 = 18
+
+// Sorts (10 sorts du basique à l'ultime)
+pub const SPELL_SPARK: u32 = 0u32
+pub const SPELL_HEAL: u32 = 1u32
+pub const SPELL_FIREBALL: u32 = 2u32
+pub const SPELL_FROST_LANCE: u32 = 3u32
+pub const SPELL_AEGIS: u32 = 4u32
+pub const SPELL_LIGHTNING: u32 = 5u32
+pub const SPELL_BLADE_STORM: u32 = 6u32
+pub const SPELL_METEOR_RAIN: u32 = 7u32
+pub const SPELL_JUDGMENT: u32 = 8u32
+pub const SPELL_SUPERNOVA: u32 = 9u32
+pub const SPELL_COUNT: u64 = 10
+pub const HOTBAR_SIZE: u64 = 4
+
+// Familiers compagnons
+pub const PET_NONE: u32 = 0u32
+pub const PET_WOLF: u32 = 1u32
+pub const PET_OWL: u32 = 2u32
+pub const PET_GOLEM: u32 = 3u32
+pub const PET_DRAKE: u32 = 4u32
+pub const PET_COUNT: u64 = 5
+
+// Potions
+pub const POTION_HEAL: u32 = 0u32
+pub const POTION_MANA: u32 = 1u32
+pub const POTION_FURY: u32 = 2u32
+pub const POTION_FORTUNE: u32 = 3u32
+pub const POTION_COUNT: u64 = 4
+
+// Bâtiments du village
+pub const BLD_FORGE: u32 = 0u32
+pub const BLD_MARKET: u32 = 1u32
+pub const BLD_TOWER: u32 = 2u32
+pub const BLD_INN: u32 = 3u32
+pub const BLD_COUNT: u64 = 4
+
+// Événements FX pour le moteur voxel WebGL2 et l'audio
+pub const FX_HIT: u32 = 1u32
+pub const FX_CRIT: u32 = 2u32
+pub const FX_MONSTER_HIT: u32 = 3u32
+pub const FX_KILL: u32 = 4u32
+pub const FX_LOOT: u32 = 5u32
+pub const FX_SPELL: u32 = 6u32
+pub const FX_HEAL: u32 = 7u32
+pub const FX_LEVEL_UP: u32 = 8u32
+pub const FX_CRAFT: u32 = 9u32
+pub const FX_SELL: u32 = 10u32
+pub const FX_UPGRADE: u32 = 11u32
+pub const FX_POTION: u32 = 12u32
+pub const FX_BOSS_SPAWN: u32 = 13u32
+pub const FX_RETREAT: u32 = 14u32
+pub const FX_PET_HIT: u32 = 15u32
+pub const FX_STUN: u32 = 16u32
+pub const FX_SHIELD: u32 = 17u32
+pub const FX_ASCEND: u32 = 18u32
+pub const FX_TOAST: u32 = 19u32
+
+// Types de quêtes
+pub const QUEST_KILL_ZONE: u32 = 0u32
+pub const QUEST_KILL_BOSS: u32 = 1u32
+pub const QUEST_CRAFT: u32 = 2u32
+pub const QUEST_SELL_GOLD: u32 = 3u32
+pub const QUEST_CAST_SPELL: u32 = 4u32
+
+// Capacités maximales d'inventaire
+pub const MAX_INVENTORY: u64 = 48
+pub const MAX_EVENTS: u64 = 64
+pub const MAX_OFFLINE_SECS: u64 = 28_800
+pub const RENDER_FLOAT_COUNT: u64 = 48
+
+// Nombre de monstres (20 communs + 5 boss)
+pub const MONSTER_COUNT: u64 = 25
+
+@derive(std.Json, Eq)
+pub struct EquipmentItem {
+    id: u64 = 0
+    name: str = ""
+    slot: u32 = 0u32
+    weapon_kind: u32 = 0u32
+    tier: u32 = 0u32
+    rarity: u32 = 0u32
+    catalyst: u32 = 0u32
+    set_id: u32 = 0u32
+    enhance_level: u32 = 0u32
+    atk: u64 = 0
+    mag: u64 = 0
+    def: u64 = 0
+    hp: u64 = 0
+    mp: u64 = 0
+    crit_bps: u64 = 0
+    speed_bps: u64 = 0
+    gold_bps: u64 = 0
+    loot_bps: u64 = 0
+    lifesteal_bps: u64 = 0
+    mp_regen: u64 = 0
+    cd_bps: u64 = 0
+    sell_value: u64 = 0
+    locked: bool = false
+    affix_summary: str = ""
+}
+
+@derive(std.Json, Eq)
+pub struct QuestEntry {
+    id: u64 = 0
+    kind: u32 = 0u32
+    target_id: u32 = 0u32
+    title: str = ""
+    progress: u64 = 0
+    goal: u64 = 1
+    reward_gold: u64 = 0
+    reward_xp: u64 = 0
+    reward_mat_id: u32 = 0u32
+    reward_mat_qty: u64 = 0
+    claimed: bool = false
+}
+
+@derive(std.Json, Eq, Copy)
+pub struct SpellProgress {
+    spell_id: u32 = 0u32
+    rank: u32 = 0u32
+    cooldown_ms: u32 = 0u32
+}
+
+@derive(std.Json, Eq, Copy)
+pub struct ActiveBuffs {
+    fury_ms: u32 = 0u32
+    fortune_ms: u32 = 0u32
+    aegis_ms: u32 = 0u32
+    shield_hp: u64 = 0
+}
+
+@derive(std.Json, Eq)
+pub struct HeroState {
+    name: str = "Aldéric"
+    level: u64 = 1
+    xp: u64 = 0
+    gold: u64 = 60
+    hp: u64 = 140
+    mp: u64 = 60
+    forge_xp: u64 = 0
+    forge_level: u64 = 1
+    ascension_count: u64 = 0
+    ascension_shards: u64 = 0
+    total_kills: u64 = 0
+    total_bosses: u64 = 0
+    total_crafted: u64 = 0
+    total_gold_earned: u64 = 60
+    total_spells_cast: u64 = 0
+    best_zone: u32 = 1u32
+    equipped_ids: Vec<u64> = []
+    active_pet: u32 = 0u32
+    unlocked_pets: Vec<bool> = []
+    pet_timer_ms: u32 = 0u32
+}
+
+@derive(std.Json, Eq)
+pub struct CombatState {
+    zone_id: u32 = 0u32
+    in_village: bool = true
+    wave: u32 = 1u32
+    phase: u32 = 0u32
+    phase_ms: u32 = 0u32
+    hero_x_mm: i64 = 0
+    hero_attack_ms: u32 = 0u32
+    hero_swing_ms: u32 = 0u32
+    hero_cast_ms: u32 = 0u32
+    tap_cd_ms: u32 = 0u32
+    combo_count: u32 = 0u32
+    combo_ms: u32 = 0u32
+    monster_alive: bool = false
+    monster_id: u32 = 0u32
+    monster_is_boss: bool = false
+    monster_hp: u64 = 0
+    monster_max_hp: u64 = 1
+    monster_atk: u64 = 1
+    monster_def: u64 = 0
+    monster_xp: u64 = 0
+    monster_gold: u64 = 0
+    monster_timer_ms: u32 = 0u32
+    monster_hit_flash_ms: u32 = 0u32
+    monster_burn_ms: u32 = 0u32
+    monster_burn_tick_ms: u32 = 0u32
+    monster_burn_dps: u64 = 0
+    monster_slow_ms: u32 = 0u32
+    monster_stun_ms: u32 = 0u32
+    auto_boss: bool = true
+    auto_retreat: bool = true
+    auto_sell_common: bool = false
+    auto_cast_all: bool = true
+    last_zone_id: u32 = 1u32
+}
+
+@derive(std.Json, Eq)
+pub struct VillageState {
+    forge_lvl: u32 = 1u32
+    market_lvl: u32 = 1u32
+    tower_lvl: u32 = 1u32
+    inn_lvl: u32 = 1u32
+    boss_cleared: Vec<bool> = []
+}
+
+@derive(std.Json, Eq, Copy)
+pub struct OfflineSummary {
+    active: bool = false
+    elapsed_secs: u64 = 0
+    zone_id: u32 = 0u32
+    kills: u64 = 0
+    gold_gained: u64 = 0
+    xp_gained: u64 = 0
+    items_found: u64 = 0
+    mats_found: u64 = 0
+}
+
+@derive(std.Json, Eq)
+pub struct SaveData {
+    version: u32 = 1u32
+    rng: Rng = Rng {}
+    next_item_id: u64 = 1
+    next_quest_id: u64 = 1
+    time_ms: u64 = 0
+    hero: HeroState = HeroState {}
+    combat: CombatState = CombatState {}
+    village: VillageState = VillageState {}
+    buffs: ActiveBuffs = ActiveBuffs {}
+    materials: Vec<u64> = []
+    potions: Vec<u64> = []
+    spells: Vec<SpellProgress> = []
+    hotbar: Vec<u32> = []
+    hotbar_auto: Vec<bool> = []
+    inventory: Vec<EquipmentItem> = []
+    bestiary: Vec<u64> = []
+    quests: Vec<QuestEntry> = []
+}
+
+@derive(std.Json, Eq)
+pub struct DerivedStats {
+    max_hp: u64 = 140
+    max_mp: u64 = 60
+    atk: u64 = 14
+    mag: u64 = 10
+    def: u64 = 4
+    crit_bps: u64 = 800
+    speed_bps: u64 = 10_000
+    gold_bps: u64 = 10_000
+    loot_bps: u64 = 10_000
+    lifesteal_bps: u64 = 0
+    mp_regen: u64 = 3
+    hp_regen_village: u64 = 20
+    cd_bps: u64 = 10_000
+    sell_bps: u64 = 10_000
+    bestiary_dmg_bps: u64 = 10_000
+    set_sylvombre: u32 = 0u32
+    set_ironred: u32 = 0u32
+    set_mists: u32 = 0u32
+    set_dragon: u32 = 0u32
+    weapon_kind: u32 = 0u32
+    weapon_tier: u32 = 0u32
+    weapon_enhance: u32 = 0u32
+    offhand_tier: u32 = 0u32
+    helmet_tier: u32 = 0u32
+    armor_tier: u32 = 0u32
+    has_offhand: bool = false
+    has_helmet: bool = false
+}
+
+@derive(std.Json, Eq)
+pub struct FxEvent {
+    kind: u32 = 0u32
+    value: u64 = 0
+    crit: bool = false
+    spell_id: u32 = 0u32
+    color_id: u32 = 0u32
+    label: str = ""
+}
+
+@derive(std.Json, Eq, Copy)
+pub struct MatReq {
+    mat_id: u32 = 0u32
+    qty: u64 = 0
+}
+
+@derive(std.Json, Eq)
+pub struct CraftCost {
+    valid: bool = false
+    forge_req: u32 = 1u32
+    gold: u64 = 0
+    reqs: Vec<MatReq> = []
+    set_id: u32 = 0u32
+}
+
+@derive(std.Json, Eq)
+pub struct BuildingView {
+    id: u32 = 0u32
+    name: str = ""
+    desc: str = ""
+    level: u32 = 1u32
+    max_level: u32 = 10u32
+    upgrade_gold: u64 = 0
+    upgrade_reqs: Vec<MatReq> = []
+    bonus_label: str = ""
+}
+
+@derive(std.Json, Eq)
+pub struct ZoneView {
+    id: u32 = 0u32
+    name: str = ""
+    subtitle: str = ""
+    rec_level: u64 = 1
+    unlocked: bool = false
+    boss_cleared: bool = false
+    drop_hint: str = ""
+}
+
+@derive(std.Json, Eq)
+pub struct SpellView {
+    id: u32 = 0u32
+    name: str = ""
+    tier_label: str = ""
+    desc: str = ""
+    unlock_level: u64 = 1
+    rank: u32 = 0u32
+    max_rank: u32 = 5u32
+    mp_cost: u64 = 0
+    cooldown_ms: u32 = 0u32
+    cd_rem_ms: u32 = 0u32
+    learn_gold: u64 = 0
+    learn_mat_id: u32 = 0u32
+    learn_mat_qty: u64 = 0
+    tower_req: u32 = 1u32
+    hotbar_slot: i32 = -1
+    power_pct: u64 = 0
+}
+
+@derive(std.Json, Eq)
+pub struct MatView {
+    id: u32 = 0u32
+    name: str = ""
+    category: str = ""
+    tier: u32 = 0u32
+    qty: u64 = 0
+    sell_price: u64 = 0
+    zone_hint: str = ""
+}
+
+@derive(std.Json, Eq)
+pub struct PetView {
+    id: u32 = 0u32
+    name: str = ""
+    desc: str = ""
+    unlocked: bool = false
+    active: bool = false
+    unlock_gold: u64 = 0
+    unlock_mat_id: u32 = 0u32
+    unlock_mat_qty: u64 = 0
+}
+
+@derive(std.Json, Eq)
+pub struct PotionView {
+    id: u32 = 0u32
+    name: str = ""
+    desc: str = ""
+    qty: u64 = 0
+    brew_gold: u64 = 0
+    reqs: Vec<MatReq> = []
+}
+
+@derive(std.Json, Eq)
+pub struct BestiaryEntry {
+    monster_id: u32 = 0u32
+    name: str = ""
+    zone_id: u32 = 0u32
+    is_boss: bool = false
+    kills: u64 = 0
+    bonus_pct: u64 = 0
+}
+
+@derive(std.Json, Eq)
+pub struct MonsterView {
+    alive: bool = false
+    id: u32 = 0u32
+    name: str = ""
+    is_boss: bool = false
+    hp: u64 = 0
+    max_hp: u64 = 1
+    burn: bool = false
+    slow: bool = false
+    stun: bool = false
+}
+
+@derive(std.Json, Eq)
+pub struct HotbarView {
+    slot: u32 = 0u32
+    spell_id: u32 = 0u32
+    name: str = ""
+    rank: u32 = 0u32
+    mp_cost: u64 = 0
+    cd_rem_ms: u32 = 0u32
+    cd_total_ms: u32 = 1u32
+    auto_cast: bool = true
+    ready: bool = false
+}
+
+@derive(std.Json, Eq)
+pub struct SetBonusView {
+    set_id: u32 = 0u32
+    name: str = ""
+    pieces: u32 = 0u32
+    bonus2: str = ""
+    bonus4: str = ""
+}
+
+@derive(std.Json, Eq)
+pub struct Snapshot {
+    version: u32 = 1u32
+    hero_name: str = ""
+    level: u64 = 1
+    xp: u64 = 0
+    xp_next: u64 = 100
+    gold: u64 = 0
+    hp: u64 = 100
+    max_hp: u64 = 100
+    mp: u64 = 50
+    max_mp: u64 = 50
+    shield_hp: u64 = 0
+    forge_level: u64 = 1
+    forge_xp: u64 = 0
+    forge_xp_next: u64 = 50
+    ascension_count: u64 = 0
+    ascension_shards: u64 = 0
+    ascension_gain: u64 = 0
+    can_ascend: bool = false
+    total_kills: u64 = 0
+    total_bosses: u64 = 0
+    total_crafted: u64 = 0
+    total_gold_earned: u64 = 0
+    total_spells_cast: u64 = 0
+    in_village: bool = true
+    zone_id: u32 = 0u32
+    last_zone_id: u32 = 1u32
+    wave: u32 = 1u32
+    combo_count: u32 = 0u32
+    auto_boss: bool = true
+    auto_retreat: bool = true
+    auto_sell_common: bool = false
+    auto_cast_all: bool = true
+    fury_rem_ms: u32 = 0u32
+    fortune_rem_ms: u32 = 0u32
+    aegis_rem_ms: u32 = 0u32
+    active_pet: u32 = 0u32
+    stats: DerivedStats = DerivedStats {}
+    monster: MonsterView = MonsterView {}
+    hotbar: Vec<HotbarView> = []
+    equipped: Vec<EquipmentItem> = []
+    inventory: Vec<EquipmentItem> = []
+    materials: Vec<MatView> = []
+    spells: Vec<SpellView> = []
+    buildings: Vec<BuildingView> = []
+    zones: Vec<ZoneView> = []
+    pets: Vec<PetView> = []
+    potions: Vec<PotionView> = []
+    quests: Vec<QuestEntry> = []
+    bestiary: Vec<BestiaryEntry> = []
+    sets: Vec<SetBonusView> = []
+    offline: OfflineSummary = OfflineSummary {}
+    total_loot_value: u64 = 0
+    surplus_loot_value: u64 = 0
+    last_crafted: Option<EquipmentItem> = .None
+    last_message: str = ""
+}
+
+@derive(std.Json, Eq)
+pub struct Command {
+    op: str = ""
+    a: u64 = 0
+    b: u64 = 0
+    c: u64 = 0
+    d: u64 = 0
+    flag: bool = false
+}
+
+/// Core mutable state container with pending events and serialized buffers.
+pub struct GameEngine {
+    save: SaveData
+    events: Vec<FxEvent> = []
+    offline: OfflineSummary = OfflineSummary {}
+    last_crafted: Option<EquipmentItem> = .None
+    last_message: str = ""
+    camera_shake_ms: u32 = 0u32
+    snapshot_buf: str = ""
+    save_buf: str = ""
+    events_buf: str = ""
+    dirty: bool = true
+}

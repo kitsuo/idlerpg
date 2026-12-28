@@ -1,0 +1,377 @@
+namespace valbrume
+
+pub struct MonsterDef {
+    id: u32
+    name: str
+    zone_id: u32
+    is_boss: bool
+    hp: u64
+    atk: u64
+    def: u64
+    xp: u64
+    gold: u64
+    mat1: u32
+    mat2: u32
+    mat3: u32
+}
+
+pub struct SpellDef {
+    id: u32
+    name: str
+    tier_label: str
+    desc: str
+    unlock_level: u64
+    tower_req: u32
+    mp_cost: u64
+    cooldown_ms: u32
+    learn_gold: u64
+    learn_mat_id: u32
+    learn_mat_qty: u64
+    power_pct: u64
+    is_heal: bool
+    is_shield: bool
+}
+
+pub struct MatDef {
+    id: u32
+    name: str
+    category: str
+    tier: u32
+    sell_price: u64
+    zone_hint: str
+}
+
+pub fn xp_for_level(level: u64) -> u64 {
+    let l = std.num.max(level, 1)
+    55 + (l * 45) + (l * l * 14)
+}
+
+pub fn forge_xp_for_level(level: u64) -> u64 {
+    let l = std.num.max(level, 1)
+    35 + (l * 30) + (l * l * 8)
+}
+
+pub fn zone_name(zone_id: u32) -> str {
+    match zone_id {
+        0u32 => "Valbrume",
+        1u32 => "Prairie des Émeraudes",
+        2u32 => "Forêt de Sylvombre",
+        3u32 => "Mines de Fer-Rouge",
+        4u32 => "Ruines des Brumes",
+        _ => "Cratère du Dragon",
+    }
+}
+
+pub fn zone_subtitle(zone_id: u32) -> str {
+    match zone_id {
+        0u32 => "Village refuge — Repos, Forge & Marché",
+        1u32 => "Slimes, loups gris et pillards gobelins",
+        2u32 => "Araignées venimeuses, sangliers et tréants",
+        3u32 => "Kobolds mineurs, golems et squelettes de fer",
+        4u32 => "Goules, spectres lunaires et nécromanciens",
+        _ => "Drakes de braise, chevaliers et Ignis-Rex",
+    }
+}
+
+pub fn zone_rec_level(zone_id: u32) -> u64 {
+    match zone_id {
+        0u32 => 1,
+        1u32 => 1,
+        2u32 => 6,
+        3u32 => 14,
+        4u32 => 24,
+        _ => 36,
+    }
+}
+
+pub fn zone_drop_hint(zone_id: u32) -> str {
+    match zone_id {
+        0u32 => "Vente, artisanat & grimoire",
+        1u32 => "Gelée, Fourrure, Chêne, Cuivre",
+        2u32 => "Venin, Fer, Pierre de Braise, Chêne",
+        3u32 => "Fer, Éclat runique, Givre, Mithril",
+        4u32 => "Brume, Tissu d'ombre, Essence, Mithril",
+        _ => "Écaille draconique, Draconium, Sceau solaire",
+    }
+}
+
+pub fn monster_def(id: u32) -> MonsterDef {
+    match id {
+        // Zone 1 : Prairie des Émeraudes (0..3 communs, 4 boss)
+        0u32 => MonsterDef { id: 0u32, name: "Slime d'Émeraude", zone_id: 1u32, is_boss: false, hp: 58, atk: 7, def: 1, xp: 24, gold: 12, mat1: MAT_SLIME_GEL, mat2: MAT_OAK_WOOD, mat3: MAT_COPPER_ORE },
+        1u32 => MonsterDef { id: 1u32, name: "Loup Gris", zone_id: 1u32, is_boss: false, hp: 78, atk: 10, def: 2, xp: 32, gold: 16, mat1: MAT_WOLF_PELT, mat2: MAT_OAK_WOOD, mat3: MAT_SLIME_GEL },
+        2u32 => MonsterDef { id: 2u32, name: "Gobelin Pillard", zone_id: 1u32, is_boss: false, hp: 96, atk: 12, def: 3, xp: 40, gold: 24, mat1: MAT_GOBLIN_FANG, mat2: MAT_COPPER_ORE, mat3: MAT_WOLF_PELT },
+        3u32 => MonsterDef { id: 3u32, name: "Sanglier Farouche", zone_id: 1u32, is_boss: false, hp: 118, atk: 14, def: 4, xp: 48, gold: 26, mat1: MAT_WOLF_PELT, mat2: MAT_OAK_WOOD, mat3: MAT_COPPER_ORE },
+        4u32 => MonsterDef { id: 4u32, name: "Roi Gobelin Grok", zone_id: 1u32, is_boss: true, hp: 380, atk: 24, def: 7, xp: 210, gold: 145, mat1: MAT_BOSS_CROWN, mat2: MAT_COPPER_ORE, mat3: MAT_EMBER_HEART },
+        // Zone 2 : Forêt de Sylvombre (5..8 communs, 9 boss)
+        5u32 => MonsterDef { id: 5u32, name: "Araignée Venimeuse", zone_id: 2u32, is_boss: false, hp: 220, atk: 23, def: 8, xp: 92, gold: 48, mat1: MAT_VENOM_GLAND, mat2: MAT_OAK_WOOD, mat3: MAT_WOLF_PELT },
+        6u32 => MonsterDef { id: 6u32, name: "Bandit Masqué", zone_id: 2u32, is_boss: false, hp: 265, atk: 28, def: 10, xp: 112, gold: 66, mat1: MAT_IRON_ORE, mat2: MAT_GOBLIN_FANG, mat3: MAT_SHADOW_CLOTH },
+        7u32 => MonsterDef { id: 7u32, name: "Sanglier Runique", zone_id: 2u32, is_boss: false, hp: 310, atk: 32, def: 12, xp: 128, gold: 68, mat1: MAT_WOLF_PELT, mat2: MAT_RUNIC_SHARD, mat3: MAT_OAK_WOOD },
+        8u32 => MonsterDef { id: 8u32, name: "Tréant Corrompu", zone_id: 2u32, is_boss: false, hp: 390, atk: 35, def: 15, xp: 152, gold: 78, mat1: MAT_OAK_WOOD, mat2: MAT_ARCANE_ESSENCE, mat3: MAT_EMBER_HEART },
+        9u32 => MonsterDef { id: 9u32, name: "Reine Arachné", zone_id: 2u32, is_boss: true, hp: 1180, atk: 54, def: 20, xp: 620, gold: 420, mat1: MAT_BOSS_CROWN, mat2: MAT_VENOM_GLAND, mat3: MAT_FROST_CORE },
+        // Zone 3 : Mines de Fer-Rouge (10..13 communs, 14 boss)
+        10u32 => MonsterDef { id: 10u32, name: "Kobold Mineur", zone_id: 3u32, is_boss: false, hp: 620, atk: 58, def: 22, xp: 260, gold: 135, mat1: MAT_IRON_ORE, mat2: MAT_COPPER_ORE, mat3: MAT_GOBLIN_FANG },
+        11u32 => MonsterDef { id: 11u32, name: "Squelette de Fer", zone_id: 3u32, is_boss: false, hp: 760, atk: 68, def: 28, xp: 310, gold: 160, mat1: MAT_IRON_ORE, mat2: MAT_RUNIC_SHARD, mat3: MAT_FROST_CORE },
+        12u32 => MonsterDef { id: 12u32, name: "Golem de Pierre", zone_id: 3u32, is_boss: false, hp: 960, atk: 74, def: 36, xp: 370, gold: 185, mat1: MAT_MITHRIL_ORE, mat2: MAT_IRON_ORE, mat3: MAT_EMBER_HEART },
+        13u32 => MonsterDef { id: 13u32, name: "Chauve-Souris de Braise", zone_id: 3u32, is_boss: false, hp: 690, atk: 80, def: 24, xp: 335, gold: 175, mat1: MAT_EMBER_HEART, mat2: MAT_ARCANE_ESSENCE, mat3: MAT_IRON_ORE },
+        14u32 => MonsterDef { id: 14u32, name: "Colosse d'Obsidienne", zone_id: 3u32, is_boss: true, hp: 3150, atk: 118, def: 52, xp: 1650, gold: 1150, mat1: MAT_BOSS_CROWN, mat2: MAT_MITHRIL_ORE, mat3: MAT_RUNIC_SHARD },
+        // Zone 4 : Ruines des Brumes (15..18 communs, 19 boss)
+        15u32 => MonsterDef { id: 15u32, name: "Goule des Marais", zone_id: 4u32, is_boss: false, hp: 1650, atk: 124, def: 48, xp: 640, gold: 340, mat1: MAT_SHADOW_CLOTH, mat2: MAT_VENOM_GLAND, mat3: MAT_MIST_CRYSTAL },
+        16u32 => MonsterDef { id: 16u32, name: "Spectre Lunaire", zone_id: 4u32, is_boss: false, hp: 1920, atk: 142, def: 56, xp: 760, gold: 410, mat1: MAT_MIST_CRYSTAL, mat2: MAT_ARCANE_ESSENCE, mat3: MAT_FROST_CORE },
+        17u32 => MonsterDef { id: 17u32, name: "Nécromancien", zone_id: 4u32, is_boss: false, hp: 2150, atk: 158, def: 60, xp: 880, gold: 485, mat1: MAT_ARCANE_ESSENCE, mat2: MAT_SHADOW_CLOTH, mat3: MAT_MITHRIL_ORE },
+        18u32 => MonsterDef { id: 18u32, name: "Chevalier Maudit", zone_id: 4u32, is_boss: false, hp: 2580, atk: 168, def: 74, xp: 980, gold: 520, mat1: MAT_MITHRIL_ORE, mat2: MAT_RUNIC_SHARD, mat3: MAT_SOLAR_SEAL },
+        19u32 => MonsterDef { id: 19u32, name: "Liche Souveraine", zone_id: 4u32, is_boss: true, hp: 8200, atk: 245, def: 96, xp: 4200, gold: 2850, mat1: MAT_SOLAR_SEAL, mat2: MAT_MIST_CRYSTAL, mat3: MAT_ARCANE_ESSENCE },
+        // Zone 5 : Cratère du Dragon (20..23 communs, 24 boss)
+        20u32 => MonsterDef { id: 20u32, name: "Drake de Braise", zone_id: 5u32, is_boss: false, hp: 4600, atk: 255, def: 105, xp: 1650, gold: 920, mat1: MAT_DRAGON_SCALE, mat2: MAT_EMBER_HEART, mat3: MAT_MITHRIL_ORE },
+        21u32 => MonsterDef { id: 21u32, name: "Élémentaire de Magma", zone_id: 5u32, is_boss: false, hp: 5400, atk: 285, def: 118, xp: 1950, gold: 1080, mat1: MAT_EMBER_HEART, mat2: MAT_DRACONIUM_INGOT, mat3: MAT_ARCANE_ESSENCE },
+        22u32 => MonsterDef { id: 22u32, name: "Chevalier Draconique", zone_id: 5u32, is_boss: false, hp: 6200, atk: 315, def: 138, xp: 2250, gold: 1260, mat1: MAT_DRACONIUM_INGOT, mat2: MAT_DRAGON_SCALE, mat3: MAT_SOLAR_SEAL },
+        23u32 => MonsterDef { id: 23u32, name: "Gardien de Cendre", zone_id: 5u32, is_boss: false, hp: 6900, atk: 340, def: 148, xp: 2520, gold: 1420, mat1: MAT_SOLAR_SEAL, mat2: MAT_DRAGON_SCALE, mat3: MAT_BOSS_CROWN },
+        _ => MonsterDef { id: 24u32, name: "Dragon Ancien Ignis-Rex", zone_id: 5u32, is_boss: true, hp: 24_000, atk: 465, def: 195, xp: 11_500, gold: 8200, mat1: MAT_DRACONIUM_INGOT, mat2: MAT_SOLAR_SEAL, mat3: MAT_BOSS_CROWN },
+    }
+}
+
+pub fn zone_boss_id(zone_id: u32) -> u32 {
+    match zone_id {
+        1u32 => 4u32,
+        2u32 => 9u32,
+        3u32 => 14u32,
+        4u32 => 19u32,
+        _ => 24u32,
+    }
+}
+
+pub fn zone_common_base(zone_id: u32) -> u32 {
+    match zone_id {
+        1u32 => 0u32,
+        2u32 => 5u32,
+        3u32 => 10u32,
+        4u32 => 15u32,
+        _ => 20u32,
+    }
+}
+
+pub fn mat_def(id: u32) -> MatDef {
+    match id {
+        0u32 => MatDef { id: 0u32, name: "Gelée d'Émeraude", category: "Butin", tier: 0u32, sell_price: 8, zone_hint: "Prairie" },
+        1u32 => MatDef { id: 1u32, name: "Fourrure de Loup", category: "Peau", tier: 0u32, sell_price: 12, zone_hint: "Prairie / Forêt" },
+        2u32 => MatDef { id: 2u32, name: "Bois de Chêne", category: "Bois", tier: 0u32, sell_price: 9, zone_hint: "Prairie / Forêt" },
+        3u32 => MatDef { id: 3u32, name: "Minerai de Cuivre", category: "Minerai", tier: 1u32, sell_price: 16, zone_hint: "Prairie / Mines" },
+        4u32 => MatDef { id: 4u32, name: "Croc de Gobelin", category: "Butin", tier: 1u32, sell_price: 18, zone_hint: "Prairie" },
+        5u32 => MatDef { id: 5u32, name: "Glande de Venin", category: "Alchimie", tier: 1u32, sell_price: 28, zone_hint: "Forêt / Ruines" },
+        6u32 => MatDef { id: 6u32, name: "Minerai de Fer", category: "Minerai", tier: 2u32, sell_price: 34, zone_hint: "Forêt / Mines" },
+        7u32 => MatDef { id: 7u32, name: "Éclat Runique", category: "Rune", tier: 3u32, sell_price: 68, zone_hint: "Forêt / Mines" },
+        8u32 => MatDef { id: 8u32, name: "Essence Arcanique", category: "Magie", tier: 2u32, sell_price: 62, zone_hint: "Recycler / Ruines" },
+        9u32 => MatDef { id: 9u32, name: "Cristal des Brumes", category: "Cristal", tier: 3u32, sell_price: 115, zone_hint: "Ruines" },
+        10u32 => MatDef { id: 10u32, name: "Minerai de Mithril", category: "Minerai", tier: 4u32, sell_price: 155, zone_hint: "Mines / Ruines" },
+        11u32 => MatDef { id: 11u32, name: "Tissu d'Ombre", category: "Étoffe", tier: 3u32, sell_price: 92, zone_hint: "Forêt / Ruines" },
+        12u32 => MatDef { id: 12u32, name: "Écaille de Dragon", category: "Trophée", tier: 5u32, sell_price: 290, zone_hint: "Cratère" },
+        13u32 => MatDef { id: 13u32, name: "Cœur de Braise", category: "Catalyseur", tier: 2u32, sell_price: 95, zone_hint: "Mines / Cratère" },
+        14u32 => MatDef { id: 14u32, name: "Noyau de Givre", category: "Catalyseur", tier: 2u32, sell_price: 98, zone_hint: "Forêt / Mines" },
+        15u32 => MatDef { id: 15u32, name: "Couronne de Boss", category: "Trophée", tier: 3u32, sell_price: 380, zone_hint: "Boss de zone" },
+        16u32 => MatDef { id: 16u32, name: "Sceau Solaire", category: "Relique", tier: 4u32, sell_price: 420, zone_hint: "Ruines / Cratère" },
+        _ => MatDef { id: 17u32, name: "Lingot de Draconium", category: "Minerai", tier: 5u32, sell_price: 540, zone_hint: "Cratère" },
+    }
+}
+
+pub fn spell_def(id: u32) -> SpellDef {
+    match id {
+        0u32 => SpellDef { id: 0u32, name: "Étincelle Arcanique", tier_label: "Basique", desc: "Trait de magie pure rapide et peu coûteux.", unlock_level: 1, tower_req: 1u32, mp_cost: 8, cooldown_ms: 2600u32, learn_gold: 0, learn_mat_id: MAT_ARCANE_ESSENCE, learn_mat_qty: 0, power_pct: 185, is_heal: false, is_shield: false },
+        1u32 => SpellDef { id: 1u32, name: "Soin Mineur", tier_label: "Basique", desc: "Restaure les PV grâce à une lumière d'émeraude.", unlock_level: 2, tower_req: 1u32, mp_cost: 16, cooldown_ms: 8500u32, learn_gold: 65, learn_mat_id: MAT_SLIME_GEL, learn_mat_qty: 3, power_pct: 32, is_heal: true, is_shield: false },
+        2u32 => SpellDef { id: 2u32, name: "Boule de Feu", tier_label: "Intermédiaire", desc: "Explosion ignée infligeant une brûlure continue.", unlock_level: 5, tower_req: 1u32, mp_cost: 22, cooldown_ms: 5800u32, learn_gold: 180, learn_mat_id: MAT_EMBER_HEART, learn_mat_qty: 2, power_pct: 295, is_heal: false, is_shield: false },
+        3u32 => SpellDef { id: 3u32, name: "Lance de Givre", tier_label: "Intermédiaire", desc: "Éclat glaciaire qui ralentit fortement l'ennemi.", unlock_level: 8, tower_req: 2u32, mp_cost: 24, cooldown_ms: 6500u32, learn_gold: 340, learn_mat_id: MAT_FROST_CORE, learn_mat_qty: 2, power_pct: 265, is_heal: false, is_shield: false },
+        4u32 => SpellDef { id: 4u32, name: "Égide Runique", tier_label: "Avancé", desc: "Bouclier orbital absorbant les coups et +25% DEF.", unlock_level: 11, tower_req: 2u32, mp_cost: 28, cooldown_ms: 14_000u32, learn_gold: 620, learn_mat_id: MAT_RUNIC_SHARD, learn_mat_qty: 3, power_pct: 48, is_heal: false, is_shield: true },
+        5u32 => SpellDef { id: 5u32, name: "Chaîne d'Éclairs", tier_label: "Avancé", desc: "Foudre céleste avec fort taux de coup critique.", unlock_level: 15, tower_req: 3u32, mp_cost: 36, cooldown_ms: 7800u32, learn_gold: 1150, learn_mat_id: MAT_ARCANE_ESSENCE, learn_mat_qty: 5, power_pct: 410, is_heal: false, is_shield: false },
+        6u32 => SpellDef { id: 6u32, name: "Tempête de Lames", tier_label: "Maître", desc: "Six épées spectrales lacèrent la cible en rafale.", unlock_level: 20, tower_req: 3u32, mp_cost: 44, cooldown_ms: 9500u32, learn_gold: 2100, learn_mat_id: MAT_MITHRIL_ORE, learn_mat_qty: 4, power_pct: 520, is_heal: false, is_shield: false },
+        7u32 => SpellDef { id: 7u32, name: "Pluie de Météores", tier_label: "Spectaculaire", desc: "Cinq météores s'écrasent du ciel et embrasent la zone.", unlock_level: 26, tower_req: 4u32, mp_cost: 62, cooldown_ms: 13_500u32, learn_gold: 4200, learn_mat_id: MAT_EMBER_HEART, learn_mat_qty: 6, power_pct: 780, is_heal: false, is_shield: false },
+        8u32 => SpellDef { id: 8u32, name: "Jugement Céleste", tier_label: "Spectaculaire", desc: "Pilier solaire dévastateur qui restaure 25% des PV.", unlock_level: 34, tower_req: 5u32, mp_cost: 76, cooldown_ms: 16_000u32, learn_gold: 7800, learn_mat_id: MAT_SOLAR_SEAL, learn_mat_qty: 3, power_pct: 960, is_heal: true, is_shield: false },
+        _ => SpellDef { id: 9u32, name: "Supernova Astrale", tier_label: "Ultime", desc: "Cataclysme cosmique libérant une onde de choc colossale.", unlock_level: 44, tower_req: 6u32, mp_cost: 110, cooldown_ms: 22_000u32, learn_gold: 16_500, learn_mat_id: MAT_DRACONIUM_INGOT, learn_mat_qty: 4, power_pct: 1680, is_heal: false, is_shield: false },
+    }
+}
+
+pub fn slot_name(slot: u32) -> str {
+    match slot {
+        0u32 => "Arme",
+        1u32 => "Main gauche",
+        2u32 => "Casque",
+        3u32 => "Armure",
+        4u32 => "Bottes",
+        _ => "Anneau",
+    }
+}
+
+pub fn weapon_name(kind: u32) -> str {
+    match kind {
+        0u32 => "Épée",
+        1u32 => "Hache",
+        2u32 => "Dagues",
+        3u32 => "Bâton",
+        _ => "Marteau",
+    }
+}
+
+pub fn tier_name(tier: u32) -> str {
+    match tier {
+        0u32 => "Bois & Cuir",
+        1u32 => "Cuivre",
+        2u32 => "Fer",
+        3u32 => "Acier Runique",
+        4u32 => "Mithril",
+        _ => "Draconium",
+    }
+}
+
+pub fn tier_mat_name(tier: u32) -> str {
+    match tier {
+        0u32 => "de Chêne",
+        1u32 => "de Cuivre",
+        2u32 => "de Fer",
+        3u32 => "Runique",
+        4u32 => "de Mithril",
+        _ => "de Draconium",
+    }
+}
+
+pub fn rarity_name(rarity: u32) -> str {
+    match rarity {
+        0u32 => "Commun",
+        1u32 => "Peu commun",
+        2u32 => "Rare",
+        3u32 => "Épique",
+        _ => "Légendaire",
+    }
+}
+
+pub fn catalyst_name(cat: u32) -> str {
+    match cat {
+        0u32 => "Aucun",
+        1u32 => "Pierre de Braise",
+        2u32 => "Cristal de Givre",
+        3u32 => "Cœur de Chêne",
+        4u32 => "Plume de Vent",
+        _ => "Sceau de Fortune",
+    }
+}
+
+pub fn set_name(set_id: u32) -> str {
+    match set_id {
+        1u32 => "Chasseur de Sylvombre",
+        2u32 => "Garde de Fer-Rouge",
+        3u32 => "Archimage des Brumes",
+        4u32 => "Tueur de Dragons",
+        _ => "Aucune",
+    }
+}
+
+pub fn set_bonus2_desc(set_id: u32) -> str {
+    match set_id {
+        1u32 => "+12% Vitesse d'attaque & +5% Critique",
+        2u32 => "+25% Défense & +20% PV max",
+        3u32 => "+25% Magie & +4 Régén PM/s",
+        4u32 => "+22% Attaque & +10% Critique",
+        _ => "",
+    }
+}
+
+pub fn set_bonus4_desc(set_id: u32) -> str {
+    match set_id {
+        1u32 => "+30% Butin & +8% Vol de vie",
+        2u32 => "+35% PV max & +12% Dégâts bruts",
+        3u32 => "-20% Recharge sorts & +40% Magie",
+        4u32 => "+50% Or, +35% Dégâts & +10% Vol de vie",
+        _ => "",
+    }
+}
+
+pub fn building_name(id: u32) -> str {
+    match id {
+        0u32 => "Forge de Valbrume",
+        1u32 => "Grand Marché",
+        2u32 => "Tour de l'Archimage",
+        _ => "Auberge du Sanglier",
+    }
+}
+
+pub fn building_desc(id: u32) -> str {
+    match id {
+        0u32 => "Débloque les paliers supérieurs et augmente la rareté de craft.",
+        1u32 => "Augmente le prix de vente du butin (+10% par niveau).",
+        2u32 => "Débloque les sorts puissants et augmente la Magie (+6%/niv).",
+        _ => "Accélère le soin au village et donne +5% XP par niveau.",
+    }
+}
+
+pub fn pet_name(id: u32) -> str {
+    match id {
+        1u32 => "Loup de Valbrume",
+        2u32 => "Chouette Runique",
+        3u32 => "Mini-Golem de Cristal",
+        4u32 => "Dragonneau de Braise",
+        _ => "Aucun",
+    }
+}
+
+pub fn pet_desc(id: u32) -> str {
+    match id {
+        1u32 => "+12% ATK • Mord l'ennemi périodiquement.",
+        2u32 => "+18% MAG & +3 PM/s • Lance un éclair arcanique.",
+        3u32 => "+25% DEF & +20% Butin • Heurt sismique.",
+        4u32 => "+10% Crit, +35% Or & souffle de feu.",
+        _ => "Aucun familier actif.",
+    }
+}
+
+pub fn pet_unlock_gold(id: u32) -> u64 {
+    match id {
+        1u32 => 220,
+        2u32 => 780,
+        3u32 => 2100,
+        4u32 => 6800,
+        _ => 0,
+    }
+}
+
+pub fn pet_unlock_mat(id: u32) -> MatReq {
+    match id {
+        1u32 => MatReq { mat_id: MAT_WOLF_PELT, qty: 6 },
+        2u32 => MatReq { mat_id: MAT_ARCANE_ESSENCE, qty: 5 },
+        3u32 => MatReq { mat_id: MAT_MITHRIL_ORE, qty: 5 },
+        4u32 => MatReq { mat_id: MAT_DRAGON_SCALE, qty: 6 },
+        _ => MatReq { mat_id: 0u32, qty: 0 },
+    }
+}
+
+pub fn potion_name(id: u32) -> str {
+    match id {
+        0u32 => "Potion de Soin",
+        1u32 => "Élixir de Mana",
+        2u32 => "Tonique de Furie",
+        _ => "Philtre de Fortune",
+    }
+}
+
+pub fn potion_desc(id: u32) -> str {
+    match id {
+        0u32 => "Restaure immédiatement 55% des PV max.",
+        1u32 => "Restaure immédiatement 70% des PM max.",
+        2u32 => "+35% ATK & +25% Vitesse pendant 30s.",
+        _ => "+50% Or & +40% Butin pendant 45s.",
+    }
+}
+
+pub fn potion_brew_gold(id: u32) -> u64 {
+    match id {
+        0u32 => 15,
+        1u32 => 22,
+        2u32 => 45,
+        _ => 65,
+    }
+}
+
+pub fn potion_brew_reqs(id: u32) -> Vec<MatReq> {
+    match id {
+        0u32 => [MatReq { mat_id: MAT_SLIME_GEL, qty: 2 }],
+        1u32 => [MatReq { mat_id: MAT_ARCANE_ESSENCE, qty: 1 }, MatReq { mat_id: MAT_SLIME_GEL, qty: 1 }],
+        2u32 => [MatReq { mat_id: MAT_GOBLIN_FANG, qty: 2 }, MatReq { mat_id: MAT_EMBER_HEART, qty: 1 }],
+        _ => [MatReq { mat_id: MAT_VENOM_GLAND, qty: 1 }, MatReq { mat_id: MAT_MIST_CRYSTAL, qty: 1 }],
+    }
+}

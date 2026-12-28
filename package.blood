@@ -1,0 +1,8 @@
+Package {
+    name: "valbrume"
+    src: "src"
+    entry: "valbrume.root"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["game_*"] }
+}

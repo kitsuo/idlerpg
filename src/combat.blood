@@ -1,0 +1,531 @@
+namespace valbrume
+
+pub fn spawn_monster_for_wave(mut eng: GameEngine) {
+    let z = std.num.clamp(eng.save.combat.zone_id.to_u64(), 1, 5).to_u32()
+    let is_boss = eng.save.combat.wave >= 10u32 && eng.save.combat.auto_boss
+    let mid = if is_boss {
+        zone_boss_id(z)
+    } else {
+        zone_common_base(z) + eng.save.rng.range_u64(0, 3).to_u32()
+    }
+    let mdef = monster_def(mid)
+    let wave_scale = 10_000 + (sub_sat(eng.save.combat.wave.to_u64(), 1) * 550)
+    let hp = mul_bps(mdef.hp, wave_scale)
+    eng.save.combat.monster_alive = true
+    eng.save.combat.monster_id = mid
+    eng.save.combat.monster_is_boss = mdef.is_boss
+    eng.save.combat.monster_hp = hp
+    eng.save.combat.monster_max_hp = std.num.max(hp, 1)
+    eng.save.combat.monster_atk = mul_bps(mdef.atk, wave_scale)
+    eng.save.combat.monster_def = mdef.def
+    eng.save.combat.monster_xp = mul_bps(mdef.xp, wave_scale)
+    eng.save.combat.monster_gold = mul_bps(mdef.gold, wave_scale)
+    eng.save.combat.monster_timer_ms = if mdef.is_boss { 1650u32 } else { 1500u32 }
+    eng.save.combat.monster_hit_flash_ms = 0u32
+    eng.save.combat.monster_burn_ms = 0u32
+    eng.save.combat.monster_burn_tick_ms = 0u32
+    eng.save.combat.monster_burn_dps = 0
+    eng.save.combat.monster_slow_ms = 0u32
+    eng.save.combat.monster_stun_ms = 0u32
+    if mdef.is_boss {
+        push_event(mut eng, FX_BOSS_SPAWN, mid.to_u64(), true, mid, z, mdef.name)
+    }
+}
+
+priv fn add_material(mut eng: GameEngine, mat_id: u32, qty: u64) {
+    let idx = mat_id.to_u64()
+    if idx >= eng.save.materials.len() || qty == 0 { return }
+    // Vente automatique optionnelle des ressources de base (tier 0)
+    if eng.save.combat.auto_sell_common && mat_def(mat_id).tier == 0u32 && qty <= 2 {
+        let st = calc_stats(eng.save)
+        let gain = std.num.max(mul_bps(mat_def(mat_id).sell_price * qty, st.sell_bps), 1)
+        eng.save.hero.gold += gain
+        eng.save.hero.total_gold_earned += gain
+        return
+    }
+    eng.save.materials[idx] += qty
+}
+
+priv fn handle_monster_kill(mut eng: GameEngine, st: DerivedStats, offline_mode: bool) -> (u64, u64, u64, u64) {
+    let mid = eng.save.combat.monster_id
+    let mdef = monster_def(mid)
+    let is_boss = eng.save.combat.monster_is_boss
+    let z = eng.save.combat.zone_id
+
+    eng.save.combat.monster_alive = false
+    eng.save.combat.monster_burn_ms = 0u32
+    eng.save.combat.monster_slow_ms = 0u32
+    eng.save.combat.monster_stun_ms = 0u32
+    eng.save.hero.total_kills += 1
+    if is_boss {
+        eng.save.hero.total_bosses += 1
+    }
+    if mid.to_u64() < eng.save.bestiary.len() {
+        eng.save.bestiary[mid.to_u64()] += 1
+    }
+
+    // Bonus XP de l'Auberge
+    let inn_xp_bps = 10_000 + (sub_sat(eng.save.village.inn_lvl.to_u64(), 1) * 500)
+    let xp_gain = std.num.max(mul_bps(eng.save.combat.monster_xp, inn_xp_bps), 1)
+    let gold_gain = std.num.max(mul_bps(eng.save.combat.monster_gold, st.gold_bps), 1)
+    eng.save.hero.gold += gold_gain
+    eng.save.hero.total_gold_earned += gold_gain
+    grant_xp(mut eng, xp_gain)
+
+    let mats_total: u64 = 0
+    let q1 = if is_boss { 2 + eng.save.rng.range_u64(0, 2) } else { 1 }
+    add_material(mut eng, mdef.mat1, q1)
+    mats_total += q1
+
+    let mat2_bps = std.num.min(mul_bps(4600, st.loot_bps), 9600)
+    if is_boss || eng.save.rng.chance_bps(mat2_bps) {
+        let q2 = if is_boss { 2 } else { 1 }
+        add_material(mut eng, mdef.mat2, q2)
+        mats_total += q2
+    }
+
+    let mat3_bps = std.num.min(mul_bps(2200, st.loot_bps), 8000)
+    if is_boss || eng.save.rng.chance_bps(mat3_bps) {
+        add_material(mut eng, mdef.mat3, 1)
+        mats_total += 1
+    }
+
+    // Bonus rare : drop d'un équipement direct !
+    let items_found: u64 = 0
+    let drop_bps = if is_boss { 4500 } else { std.num.min(mul_bps(550, st.loot_bps), 2200) }
+    if eng.save.inventory.len() < MAX_INVENTORY && eng.save.rng.chance_bps(drop_bps) {
+        let tier = std.num.clamp(z.to_u64(), 0, 5).to_u32()
+        let slot = eng.save.rng.range_u64(0, 5).to_u32()
+        let wk = eng.save.rng.range_u64(0, 4).to_u32()
+        let cat = if eng.save.rng.chance_bps(2800) { eng.save.rng.range_u64(1, 5).to_u32() } else { CAT_NONE }
+        let rar = if is_boss {
+            if eng.save.rng.chance_bps(1800) { RARITY_LEGENDARY } else if eng.save.rng.chance_bps(5500) { RARITY_EPIC } else { RARITY_RARE }
+        } else {
+            if eng.save.rng.chance_bps(1200) { RARITY_RARE } else if eng.save.rng.chance_bps(4500) { RARITY_UNCOMMON } else { RARITY_COMMON }
+        }
+        let iid = eng.save.next_item_id
+        eng.save.next_item_id += 1
+        let dropped = build_equipment_item(mut eng.save.rng, iid, slot, wk, tier, rar, cat)
+        let dname = dropped.name.clone()
+        eng.save.inventory.push(move dropped)
+        if eng.save.hero.equipped_ids[slot.to_u64()] == 0 {
+            eng.save.hero.equipped_ids[slot.to_u64()] = iid
+        }
+        items_found = 1
+        if !offline_mode {
+            push_event(mut eng, FX_LOOT, rar.to_u64(), rar >= RARITY_RARE, 0u32, rar, "Butin : $dname")
+        }
+    }
+
+    advance_quests(mut eng, QUEST_KILL_ZONE, z, 1)
+    if is_boss {
+        advance_quests(mut eng, QUEST_KILL_BOSS, 0u32, 1)
+        if z.to_u64() < eng.save.village.boss_cleared.len() {
+            let was_cleared = eng.save.village.boss_cleared[z.to_u64()]
+            eng.save.village.boss_cleared[z.to_u64()] = true
+            if !was_cleared && z < 5u32 && eng.save.hero.best_zone <= z {
+                eng.save.hero.best_zone = z + 1u32
+                if !offline_mode {
+                    push_event(mut eng, FX_TOAST, (z + 1u32).to_u64(), true, 0u32, 0u32, "Zone débloquée : ${zone_name(z + 1u32)} !")
+                }
+            }
+        }
+        eng.save.combat.wave = 1u32
+    } else if eng.save.combat.wave < 10u32 {
+        eng.save.combat.wave += 1u32
+    } else {
+        eng.save.combat.wave = 1u32
+    }
+
+    if !offline_mode {
+        push_event(mut eng, FX_KILL, gold_gain, is_boss, mid, 0u32, "+$gold_gain Or")
+    }
+    eng.save.combat.phase = 2u32
+    eng.save.combat.phase_ms = if is_boss { 950u32 } else { 520u32 }
+    eng.dirty = true
+    (gold_gain, xp_gain, mats_total, items_found)
+}
+
+priv fn damage_monster(mut eng: GameEngine, st: DerivedStats, raw_dmg: u64, is_magic: bool, bonus_crit_bps: u64, spell_id: u32, offline_mode: bool) -> (u64, bool) {
+    if !eng.save.combat.monster_alive { return (0, false) }
+    let mit = if is_magic { eng.save.combat.monster_def / 2 } else { eng.save.combat.monster_def }
+    let base = std.num.max(sub_sat(raw_dmg, mit), std.num.max(raw_dmg / 4, 1))
+    let with_bestiary = mul_bps(base, st.bestiary_dmg_bps)
+    let crit_chance = std.num.clamp(st.crit_bps + bonus_crit_bps, 0, 9500)
+    let is_crit = eng.save.rng.chance_bps(crit_chance)
+    let final_dmg = if is_crit { mul_bps(with_bestiary, 17_500) } else { with_bestiary }
+    let variance = eng.save.rng.range_u64(9400, 10_600)
+    let dmg = std.num.max(mul_bps(final_dmg, variance), 1)
+    eng.save.combat.monster_hp = sub_sat(eng.save.combat.monster_hp, dmg)
+    eng.save.combat.monster_hit_flash_ms = 140u32
+
+    // Vol de vie
+    if st.lifesteal_bps > 0 {
+        let heal = mul_bps(dmg, st.lifesteal_bps)
+        if heal > 0 {
+            eng.save.hero.hp = std.num.min(eng.save.hero.hp + heal, st.max_hp)
+        }
+    }
+
+    if !offline_mode && spell_id == 99u32 {
+        push_event(mut eng, if is_crit { FX_CRIT } else { FX_HIT }, dmg, is_crit, 0u32, 0u32, "")
+    }
+    if eng.save.combat.monster_hp == 0 {
+        let _ = handle_monster_kill(mut eng, st, offline_mode)
+    }
+    (dmg, is_crit)
+}
+
+pub fn trigger_spell(mut eng: GameEngine, slot_idx: u64, offline_mode: bool) -> bool {
+    if eng.save.combat.in_village {
+        if !offline_mode { set_msg(mut eng, "Partez à l'aventure pour lancer vos sorts !") }
+        return false
+    }
+    if slot_idx >= HOTBAR_SIZE || slot_idx >= eng.save.hotbar.len() { return false }
+    let sid = eng.save.hotbar[slot_idx]
+    if sid.to_u64() >= SPELL_COUNT { return false }
+    let def = spell_def(sid)
+    let sp = eng.save.spells[sid.to_u64()]
+    if sp.rank == 0u32 || sp.cooldown_ms > 0u32 { return false }
+    let st = calc_stats(eng.save)
+    if eng.save.hero.mp < def.mp_cost { return false }
+    if !def.is_heal && !def.is_shield && !eng.save.combat.monster_alive { return false }
+
+    eng.save.hero.mp = sub_sat(eng.save.hero.mp, def.mp_cost)
+    let cd = std.num.max(mul_bps(def.cooldown_ms.to_u64(), st.cd_bps), 800).to_u32()
+    eng.save.spells[sid.to_u64()].cooldown_ms = cd
+    eng.save.combat.hero_cast_ms = 450u32
+    eng.save.hero.total_spells_cast += 1
+    advance_quests(mut eng, QUEST_CAST_SPELL, 0u32, 1)
+
+    let rank_mult_bps = 10_000 + (sub_sat(sp.rank.to_u64(), 1) * 2400)
+    let mag_base = st.mag + (st.atk / 3)
+    let val: u64 = 0
+    let crit = false
+
+    if sid == SPELL_HEAL {
+        let heal = mul_bps(mul_bps(st.max_hp, def.power_pct * 100), rank_mult_bps) + mul_bps(st.mag, 15_000)
+        eng.save.hero.hp = std.num.min(eng.save.hero.hp + heal, st.max_hp)
+        val = heal
+        if !offline_mode {
+            push_event(mut eng, FX_HEAL, heal, false, sid, 0u32, "+$heal PV")
+        }
+    } else if sid == SPELL_AEGIS {
+        let shield = mul_bps(mul_bps(st.max_hp, def.power_pct * 100), rank_mult_bps) + (st.mag * 3)
+        eng.save.buffs.shield_hp = shield
+        eng.save.buffs.aegis_ms = 10_000u32
+        val = shield
+        if !offline_mode {
+            push_event(mut eng, FX_SHIELD, shield, false, sid, 1u32, "Bouclier $shield")
+        }
+    } else {
+        let raw = mul_bps(mul_bps(mag_base, def.power_pct * 100), rank_mult_bps)
+        let extra_crit: u64 = if sid == SPELL_LIGHTNING { 2500 } else if sid == SPELL_SUPERNOVA { 3500 } else { 500 }
+        let (dmg, was_crit) = damage_monster(mut eng, st, raw, true, extra_crit, sid, offline_mode)
+        val = dmg
+        crit = was_crit
+        if eng.save.combat.monster_alive {
+            if sid == SPELL_FIREBALL {
+                eng.save.combat.monster_burn_ms = 5000u32
+                eng.save.combat.monster_burn_tick_ms = 1000u32
+                eng.save.combat.monster_burn_dps = std.num.max(raw / 6, 4)
+            } else if sid == SPELL_FROST_LANCE {
+                eng.save.combat.monster_slow_ms = 5000u32
+            } else if sid == SPELL_METEOR_RAIN {
+                eng.save.combat.monster_burn_ms = 7000u32
+                eng.save.combat.monster_burn_tick_ms = 800u32
+                eng.save.combat.monster_burn_dps = std.num.max(raw / 5, 10)
+            }
+        }
+        if sid == SPELL_JUDGMENT {
+            let heal = mul_bps(st.max_hp, 2500)
+            eng.save.hero.hp = std.num.min(eng.save.hero.hp + heal, st.max_hp)
+        }
+        if !offline_mode {
+            if sid == SPELL_METEOR_RAIN { eng.camera_shake_ms = 550u32 }
+            else if sid == SPELL_JUDGMENT { eng.camera_shake_ms = 480u32 }
+            else if sid == SPELL_SUPERNOVA { eng.camera_shake_ms = 780u32 }
+            else if sid == SPELL_FIREBALL || sid == SPELL_LIGHTNING { eng.camera_shake_ms = 220u32 }
+        }
+    }
+
+    if !offline_mode {
+        push_event(mut eng, FX_SPELL, val, crit, sid, 0u32, def.name)
+    }
+    eng.dirty = true
+    true
+}
+
+pub fn tap_attack(mut eng: GameEngine) -> bool {
+    if eng.save.combat.in_village || !eng.save.combat.monster_alive {
+        return false
+    }
+    if eng.save.combat.tap_cd_ms > 0u32 {
+        return false
+    }
+    let st = calc_stats(eng.save)
+    eng.save.combat.tap_cd_ms = 180u32
+    eng.save.combat.combo_count = std.num.min(eng.save.combat.combo_count.to_u64() + 1, 25).to_u32()
+    eng.save.combat.combo_ms = 2600u32
+    eng.save.combat.hero_swing_ms = 260u32
+    let combo_mult = 10_000 + (std.num.min(eng.save.combat.combo_count.to_u64(), 10) * 600)
+    let raw = mul_bps(mul_bps(st.atk + (st.mag / 4), 8500), combo_mult)
+    let _ = damage_monster(mut eng, st, raw, false, 600, 99u32, false)
+    eng.camera_shake_ms = std.num.max(eng.camera_shake_ms.to_u64(), 90).to_u32()
+    eng.dirty = true
+    true
+}
+
+priv fn step_combat_internal(mut eng: GameEngine, dt_ms: u32, offline_mode: bool) -> (u64, u64, u64, u64) {
+    let dt = std.num.min(dt_ms.to_u64(), 250).to_u32()
+    eng.save.time_ms += dt.to_u64()
+    if eng.camera_shake_ms > 0u32 {
+        eng.camera_shake_ms = sub_sat32(eng.camera_shake_ms, dt)
+    }
+
+    // Recharge des sorts
+    for i in 0..eng.save.spells.len() {
+        if eng.save.spells[i].cooldown_ms > 0u32 {
+            eng.save.spells[i].cooldown_ms = sub_sat32(eng.save.spells[i].cooldown_ms, dt)
+        }
+    }
+
+    let st = calc_stats(eng.save)
+    if eng.save.combat.hero_swing_ms > 0u32 { eng.save.combat.hero_swing_ms = sub_sat32(eng.save.combat.hero_swing_ms, dt) }
+    if eng.save.combat.hero_cast_ms > 0u32 { eng.save.combat.hero_cast_ms = sub_sat32(eng.save.combat.hero_cast_ms, dt) }
+    if eng.save.combat.tap_cd_ms > 0u32 { eng.save.combat.tap_cd_ms = sub_sat32(eng.save.combat.tap_cd_ms, dt) }
+    if eng.save.combat.combo_ms > 0u32 {
+        eng.save.combat.combo_ms = sub_sat32(eng.save.combat.combo_ms, dt)
+        if eng.save.combat.combo_ms == 0u32 { eng.save.combat.combo_count = 0u32 }
+    }
+
+    // Régénération passive de PM
+    let mp_add = (st.mp_regen * dt.to_u64()) / 1000
+    if mp_add > 0 && eng.save.hero.mp < st.max_mp {
+        eng.save.hero.mp = std.num.min(eng.save.hero.mp + mp_add, st.max_mp)
+    }
+
+    // Mode Village : repos & soin rapide
+    if eng.save.combat.in_village {
+        let hp_add = std.num.max((st.hp_regen_village * dt.to_u64()) / 1000, 1)
+        let mp_v = std.num.max(((st.mp_regen * 4) * dt.to_u64()) / 1000, 1)
+        eng.save.hero.hp = std.num.min(eng.save.hero.hp + hp_add, st.max_hp)
+        eng.save.hero.mp = std.num.min(eng.save.hero.mp + mp_v, st.max_mp)
+        return (0, 0, 0, 0)
+    }
+
+    // Décompte des buffs en combat
+    if eng.save.buffs.fury_ms > 0u32 { eng.save.buffs.fury_ms = sub_sat32(eng.save.buffs.fury_ms, dt) }
+    if eng.save.buffs.fortune_ms > 0u32 { eng.save.buffs.fortune_ms = sub_sat32(eng.save.buffs.fortune_ms, dt) }
+    if eng.save.buffs.aegis_ms > 0u32 {
+        eng.save.buffs.aegis_ms = sub_sat32(eng.save.buffs.aegis_ms, dt)
+        if eng.save.buffs.aegis_ms == 0u32 { eng.save.buffs.shield_hp = 0 }
+    }
+
+    // Phase d'approche ou pause entre deux monstres
+    if !eng.save.combat.monster_alive {
+        if eng.save.combat.phase_ms > 0u32 {
+            eng.save.combat.phase_ms = sub_sat32(eng.save.combat.phase_ms, dt)
+            if eng.save.combat.hero_x_mm < -750 {
+                eng.save.combat.hero_x_mm += (dt.to_i64() * 3)
+            }
+            return (0, 0, 0, 0)
+        }
+        eng.save.combat.phase = 1u32
+        eng.save.combat.hero_x_mm = -750
+        spawn_monster_for_wave(mut eng)
+        return (0, 0, 0, 0)
+    }
+    if eng.save.combat.hero_x_mm < -750 {
+        eng.save.combat.hero_x_mm = std.num.min(eng.save.combat.hero_x_mm + (dt.to_i64() * 4), -750)
+    }
+
+    // Statuts du monstre
+    if eng.save.combat.monster_hit_flash_ms > 0u32 {
+        eng.save.combat.monster_hit_flash_ms = sub_sat32(eng.save.combat.monster_hit_flash_ms, dt)
+    }
+    if eng.save.combat.monster_slow_ms > 0u32 {
+        eng.save.combat.monster_slow_ms = sub_sat32(eng.save.combat.monster_slow_ms, dt)
+    }
+    if eng.save.combat.monster_stun_ms > 0u32 {
+        eng.save.combat.monster_stun_ms = sub_sat32(eng.save.combat.monster_stun_ms, dt)
+    }
+
+    // Brûlure continue
+    if eng.save.combat.monster_burn_ms > 0u32 && eng.save.combat.monster_alive {
+        eng.save.combat.monster_burn_ms = sub_sat32(eng.save.combat.monster_burn_ms, dt)
+        eng.save.combat.monster_burn_tick_ms = sub_sat32(eng.save.combat.monster_burn_tick_ms, dt)
+        if eng.save.combat.monster_burn_tick_ms == 0u32 {
+            eng.save.combat.monster_burn_tick_ms = 900u32
+            let burn_dmg = std.num.max(eng.save.combat.monster_burn_dps, 1)
+            let _ = damage_monster(mut eng, st, burn_dmg, true, 0, 99u32, offline_mode)
+            if !eng.save.combat.monster_alive { return (0, 0, 0, 0) }
+        }
+    }
+
+    // Lancement automatique des sorts équipés
+    if eng.save.combat.auto_cast_all && eng.save.combat.monster_alive {
+        for slot in 0..eng.save.hotbar.len() {
+            if !eng.save.hotbar_auto[slot] { continue }
+            let sid = eng.save.hotbar[slot]
+            if sid.to_u64() >= SPELL_COUNT { continue }
+            let def = spell_def(sid)
+            if def.is_heal && eng.save.hero.hp > mul_bps(st.max_hp, 7200) { continue }
+            if def.is_shield && eng.save.buffs.shield_hp > 0 { continue }
+            let _ = trigger_spell(mut eng, slot, offline_mode)
+            if !eng.save.combat.monster_alive { return (0, 0, 0, 0) }
+        }
+    }
+
+    // Attaque automatique du héros
+    let interval_ms = std.num.clamp(1_150_000 / (st.speed_bps / 10), 340, 1800).to_u32()
+    if eng.save.combat.hero_attack_ms > dt {
+        eng.save.combat.hero_attack_ms = sub_sat32(eng.save.combat.hero_attack_ms, dt)
+    } else {
+        eng.save.combat.hero_attack_ms = interval_ms
+        eng.save.combat.hero_swing_ms = 280u32
+        let atk_raw = if st.weapon_kind == WEAPON_STAFF { st.atk + (st.mag / 2) } else { st.atk }
+        let _ = damage_monster(mut eng, st, atk_raw, false, 0, 99u32, offline_mode)
+        // Passifs d'archétypes d'armes
+        if eng.save.combat.monster_alive {
+            if st.weapon_kind == WEAPON_DAGGERS && eng.save.rng.chance_bps(3200) {
+                let _ = damage_monster(mut eng, st, mul_bps(atk_raw, 6500), false, 800, 99u32, offline_mode)
+            } else if st.weapon_kind == WEAPON_AXE && eng.save.rng.chance_bps(2600) {
+                eng.save.combat.monster_burn_ms = std.num.max(eng.save.combat.monster_burn_ms.to_u64(), 3200).to_u32()
+                eng.save.combat.monster_burn_tick_ms = 800u32
+                eng.save.combat.monster_burn_dps = std.num.max(atk_raw / 4, 2)
+            } else if st.weapon_kind == WEAPON_HAMMER && eng.save.rng.chance_bps(2200) {
+                eng.save.combat.monster_stun_ms = 1400u32
+                if !offline_mode { push_event(mut eng, FX_STUN, 1, false, 0u32, 0u32, "Étourdi !") }
+            } else if st.weapon_kind == WEAPON_STAFF {
+                eng.save.hero.mp = std.num.min(eng.save.hero.mp + 4, st.max_mp)
+            }
+        }
+        if !eng.save.combat.monster_alive { return (0, 0, 0, 0) }
+    }
+
+    // Attaque du familier compagnon
+    if eng.save.hero.active_pet != PET_NONE && eng.save.combat.monster_alive {
+        if eng.save.hero.pet_timer_ms > dt {
+            eng.save.hero.pet_timer_ms = sub_sat32(eng.save.hero.pet_timer_ms, dt)
+        } else {
+            eng.save.hero.pet_timer_ms = 2400u32
+            let p_raw = match eng.save.hero.active_pet {
+                1u32 => mul_bps(st.atk, 5500),
+                2u32 => mul_bps(st.mag, 7000),
+                3u32 => mul_bps(st.def + st.atk, 4500),
+                _ => mul_bps(st.atk + st.mag, 6500),
+            }
+            let (pdmg, _) = damage_monster(mut eng, st, std.num.max(p_raw, 3), eng.save.hero.active_pet == PET_OWL, 500, 98u32, offline_mode)
+            if !offline_mode && pdmg > 0 {
+                push_event(mut eng, FX_PET_HIT, pdmg, false, eng.save.hero.active_pet, 0u32, "")
+            }
+            if !eng.save.combat.monster_alive { return (0, 0, 0, 0) }
+        }
+    }
+
+    // Riposte du monstre
+    if eng.save.combat.monster_stun_ms == 0u32 && eng.save.combat.monster_alive {
+        let m_dt = if eng.save.combat.monster_slow_ms > 0u32 { dt / 2 } else { dt }
+        if eng.save.combat.monster_timer_ms > m_dt {
+            eng.save.combat.monster_timer_ms = sub_sat32(eng.save.combat.monster_timer_ms, m_dt)
+        } else {
+            eng.save.combat.monster_timer_ms = if eng.save.combat.monster_is_boss { 1550u32 } else { 1500u32 }
+            let raw_m = eng.save.combat.monster_atk
+            let dmg_m = std.num.max(sub_sat(raw_m, st.def), std.num.max(raw_m / 5, 1))
+            let left = dmg_m
+            if eng.save.buffs.shield_hp > 0 {
+                let absorbed = std.num.min(eng.save.buffs.shield_hp, left)
+                eng.save.buffs.shield_hp = sub_sat(eng.save.buffs.shield_hp, absorbed)
+                left = sub_sat(left, absorbed)
+            }
+            eng.save.hero.hp = sub_sat(eng.save.hero.hp, left)
+            if !offline_mode && left > 0 {
+                push_event(mut eng, FX_MONSTER_HIT, left, false, 0u32, 0u32, "")
+            }
+
+            // Potion auto / retraite prudente
+            let low_hp = eng.save.hero.hp < mul_bps(st.max_hp, 2200)
+            if eng.save.combat.auto_retreat && low_hp && eng.save.potions[POTION_HEAL.to_u64()] > 0 {
+                let _ = use_potion(mut eng, POTION_HEAL)
+            }
+            if eng.save.hero.hp == 0 || (eng.save.combat.auto_retreat && eng.save.hero.hp < mul_bps(st.max_hp, 1500)) {
+                let dead = eng.save.hero.hp == 0
+                eng.save.combat.in_village = true
+                eng.save.combat.zone_id = ZONE_VILLAGE
+                eng.save.combat.monster_alive = false
+                eng.save.buffs.shield_hp = 0
+                eng.save.buffs.aegis_ms = 0u32
+                if dead { eng.save.hero.hp = mul_bps(st.max_hp, 5000) }
+                if !offline_mode {
+                    push_event(mut eng, FX_RETREAT, 0, false, 0u32, 0u32, if dead { "Secouru à Valbrume" } else { "Retraite prudente" })
+                    set_msg(mut eng, if dead { "Vous reprenez vos esprits à l'Auberge de Valbrume." } else { "Retraite automatique vers Valbrume pour récupérer !" })
+                }
+                eng.dirty = true
+            }
+        }
+    }
+    (0, 0, 0, 0)
+}
+
+pub fn tick_engine(mut eng: GameEngine, dt_ms: u32) -> u32 {
+    let clamped = std.num.min(dt_ms.to_u64(), 250).to_u32()
+    if clamped == 0u32 { return eng.events.len().to_u32() }
+    let _ = step_combat_internal(mut eng, clamped, false)
+    eng.dirty = true
+    eng.events.len().to_u32()
+}
+
+pub fn simulate_offline(mut eng: GameEngine, elapsed_secs: u64) -> u32 {
+    let secs = std.num.min(elapsed_secs, MAX_OFFLINE_SECS)
+    if secs < 60 || eng.save.combat.in_village {
+        return 0u32
+    }
+    let start_kills = eng.save.hero.total_kills
+    let start_gold = eng.save.hero.total_gold_earned
+    let start_xp = eng.save.hero.xp
+    let start_mats: u64 = 0
+    for i in 0..eng.save.materials.len() { start_mats += eng.save.materials[i] }
+    let start_inv = eng.save.inventory.len()
+
+    let steps = std.num.min(secs * 4, 2400)
+    let step_ms: u32 = 250u32
+    let z = eng.save.combat.zone_id
+    for _ in 0..steps {
+        if eng.save.combat.in_village { break }
+        let _ = step_combat_internal(mut eng, step_ms, true)
+    }
+
+    let end_mats: u64 = 0
+    for i in 0..eng.save.materials.len() { end_mats += eng.save.materials[i] }
+    let kills = sub_sat(eng.save.hero.total_kills, start_kills)
+    let gold = sub_sat(eng.save.hero.total_gold_earned, start_gold)
+    let xp_approx = sub_sat(eng.save.hero.xp, start_xp)
+    let mats = sub_sat(end_mats, start_mats)
+    let items = sub_sat(eng.save.inventory.len(), start_inv)
+
+    // Si la session a duré plus de 600s simulées, extrapole doucement (plafond équitable)
+    let ratio = if secs > 600 { std.num.min(secs / 600, 12) } else { 1 }
+    if ratio > 1 && kills > 0 {
+        let bonus_gold = gold * (ratio - 1)
+        eng.save.hero.gold += bonus_gold
+        eng.save.hero.total_gold_earned += bonus_gold
+        let bonus_kills = kills * (ratio - 1)
+        eng.save.hero.total_kills += bonus_kills
+        gold += bonus_gold
+        kills += bonus_kills
+    }
+
+    eng.offline = OfflineSummary {
+        active: kills > 0 || gold > 0,
+        elapsed_secs: secs,
+        zone_id: z,
+        kills: kills,
+        gold_gained: gold,
+        xp_gained: xp_approx * ratio,
+        items_found: items,
+        mats_found: mats,
+    }
+    eng.dirty = true
+    kills.to_u32()
+}

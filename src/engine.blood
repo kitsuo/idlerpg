@@ -1,0 +1,474 @@
+namespace valbrume
+
+pub fn create_initial_save(seed: u64) -> SaveData {
+    let s = SaveData {
+        rng: Rng.new(seed),
+    }
+    normalize_save(mut s)
+    // Équipement de départ : Épée en Chêne + Armure de Cuir
+    let sword = build_equipment_item(mut s.rng, 1, SLOT_WEAPON, WEAPON_SWORD, TIER_WOOD, RARITY_COMMON, CAT_NONE)
+    sword.name = "Épée d'Apprenti"
+    sword.atk = 12
+    sword.sell_value = 15
+    let armor = build_equipment_item(mut s.rng, 2, SLOT_ARMOR, WEAPON_SWORD, TIER_WOOD, RARITY_COMMON, CAT_NONE)
+    armor.name = "Tunique de Valbrume"
+    armor.def = 6
+    armor.hp = 35
+    armor.sell_value = 15
+    s.inventory.push(move sword)
+    s.inventory.push(move armor)
+    s.hero.equipped_ids[SLOT_WEAPON.to_u64()] = 1
+    s.hero.equipped_ids[SLOT_ARMOR.to_u64()] = 2
+    s.next_item_id = 3
+
+    // Quelques ressources & potions de bienvenue
+    s.hero.gold = 85
+    s.hero.total_gold_earned = 85
+    s.materials[MAT_SLIME_GEL.to_u64()] = 3
+    s.materials[MAT_OAK_WOOD.to_u64()] = 5
+    s.materials[MAT_COPPER_ORE.to_u64()] = 3
+    s.materials[MAT_ARCANE_ESSENCE.to_u64()] = 1
+    s.potions[POTION_HEAL.to_u64()] = 2
+    s.potions[POTION_MANA.to_u64()] = 1
+
+    let st = calc_stats(s)
+    s.hero.hp = st.max_hp
+    s.hero.mp = st.max_mp
+    ensure_starter_quests(mut s)
+    s
+}
+
+pub fn engine_new(seed: u64) -> GameEngine {
+    let eng = GameEngine {
+        save: create_initial_save(seed),
+        last_message: "Bienvenue à Valbrume, héros ! Explorez la Prairie ou visitez la Forge.",
+    }
+    eng
+}
+
+priv fn build_snapshot(eng: GameEngine) -> Snapshot {
+    let s = eng.save
+    let st = calc_stats(s)
+    let mdef = monster_def(s.combat.monster_id)
+    let mv = MonsterView {
+        alive: s.combat.monster_alive,
+        id: s.combat.monster_id,
+        name: if s.combat.monster_alive { mdef.name } else { "" },
+        is_boss: s.combat.monster_is_boss,
+        hp: s.combat.monster_hp,
+        max_hp: s.combat.monster_max_hp,
+        burn: s.combat.monster_burn_ms > 0u32,
+        slow: s.combat.monster_slow_ms > 0u32,
+        stun: s.combat.monster_stun_ms > 0u32,
+    }
+
+    let hotbar: Vec<HotbarView> = []
+    for i in 0..HOTBAR_SIZE {
+        let sid = if i < s.hotbar.len() { s.hotbar[i] } else { 99u32 }
+        if sid.to_u64() < SPELL_COUNT && sid.to_u64() < s.spells.len() {
+            let def = spell_def(sid)
+            let sp = s.spells[sid.to_u64()]
+            let cd_tot = std.num.max(mul_bps(def.cooldown_ms.to_u64(), st.cd_bps), 800).to_u32()
+            let auto_c = if i < s.hotbar_auto.len() { s.hotbar_auto[i] } else { true }
+            hotbar.push(HotbarView {
+                slot: i.to_u32(),
+                spell_id: sid,
+                name: def.name,
+                rank: sp.rank,
+                mp_cost: def.mp_cost,
+                cd_rem_ms: sp.cooldown_ms,
+                cd_total_ms: cd_tot,
+                auto_cast: auto_c,
+                ready: sp.rank > 0u32 && sp.cooldown_ms == 0u32 && s.hero.mp >= def.mp_cost,
+            })
+        } else {
+            hotbar.push(HotbarView {
+                slot: i.to_u32(),
+                spell_id: 99u32,
+                name: "",
+                rank: 0u32,
+                mp_cost: 0,
+                cd_rem_ms: 0u32,
+                cd_total_ms: 1u32,
+                auto_cast: false,
+                ready: false,
+            })
+        }
+    }
+
+    let equipped: Vec<EquipmentItem> = []
+    for slot in 0..SLOT_COUNT {
+        let eid = if slot < s.hero.equipped_ids.len() { s.hero.equipped_ids[slot] } else { 0 }
+        let idx_opt = find_item_index(s.inventory, eid)
+        if idx_opt is .Some(idx) {
+            equipped.push(s.inventory[idx].clone())
+        } else {
+            equipped.push(EquipmentItem { id: 0, slot: slot.to_u32() })
+        }
+    }
+
+    let mats: Vec<MatView> = []
+    for i in 0..MAT_COUNT {
+        let mid = i.to_u32()
+        let md = mat_def(mid)
+        let qty = if i < s.materials.len() { s.materials[i] } else { 0 }
+        let unit = std.num.max(mul_bps(md.sell_price, st.sell_bps), 1)
+        mats.push(MatView {
+            id: mid,
+            name: md.name,
+            category: md.category,
+            tier: md.tier,
+            qty: qty,
+            sell_price: unit,
+            zone_hint: md.zone_hint,
+        })
+    }
+
+    let spells: Vec<SpellView> = []
+    for i in 0..SPELL_COUNT {
+        let sid = i.to_u32()
+        let def = spell_def(sid)
+        let sp = s.spells[i]
+        let mult = 1 + (sp.rank.to_u64() * 2)
+        let l_gold = if sp.rank >= 5u32 { 0 } else if def.learn_gold == 0 { 50 * sp.rank.to_u64() } else { def.learn_gold * mult }
+        let l_qty = if sp.rank >= 5u32 || def.learn_mat_qty == 0 { 0 } else { def.learn_mat_qty + sp.rank.to_u64() }
+        let h_slot: i32 = -1
+        for h in 0..s.hotbar.len() {
+            if s.hotbar[h] == sid { h_slot = h.to_i32() }
+        }
+        let cd_tot = std.num.max(mul_bps(def.cooldown_ms.to_u64(), st.cd_bps), 800).to_u32()
+        spells.push(SpellView {
+            id: sid,
+            name: def.name,
+            tier_label: def.tier_label,
+            desc: def.desc,
+            unlock_level: def.unlock_level,
+            rank: sp.rank,
+            max_rank: 5u32,
+            mp_cost: def.mp_cost,
+            cooldown_ms: cd_tot,
+            cd_rem_ms: sp.cooldown_ms,
+            learn_gold: l_gold,
+            learn_mat_id: def.learn_mat_id,
+            learn_mat_qty: l_qty,
+            tower_req: def.tower_req,
+            hotbar_slot: h_slot,
+            power_pct: mul_bps(def.power_pct * 100, 10_000 + (sub_sat(sp.rank.to_u64(), 1) * 2400)) / 100,
+        })
+    }
+
+    let buildings: Vec<BuildingView> = []
+    for i in 0..BLD_COUNT {
+        let bid = i.to_u32()
+        let bl = building_level(s.village, bid)
+        let b_bonus = match bid {
+            0u32 => "Palier max : ${tier_name(std.num.min(bl.to_u64(), 5).to_u32())}",
+            1u32 => "Vente +${(bl.to_u64() - 1) * 10}% Or",
+            2u32 => "Magie +${(bl.to_u64() - 1) * 6}%",
+            _ => "XP +${(bl.to_u64() - 1) * 5}% & soin rapide",
+        }
+        buildings.push(BuildingView {
+            id: bid,
+            name: building_name(bid),
+            desc: building_desc(bid),
+            level: bl,
+            max_level: 10u32,
+            upgrade_gold: building_upgrade_gold(bid, bl),
+            upgrade_reqs: building_upgrade_reqs(bid, bl),
+            bonus_label: b_bonus,
+        })
+    }
+
+    let zones: Vec<ZoneView> = []
+    for i in 0..ZONE_COUNT {
+        let zid = i.to_u32()
+        let unlocked = if zid == 0u32 { true } else { zid <= s.hero.best_zone }
+        let cleared = if i < s.village.boss_cleared.len() { s.village.boss_cleared[i] } else { false }
+        zones.push(ZoneView {
+            id: zid,
+            name: zone_name(zid),
+            subtitle: zone_subtitle(zid),
+            rec_level: zone_rec_level(zid),
+            unlocked: unlocked,
+            boss_cleared: cleared,
+            drop_hint: zone_drop_hint(zid),
+        })
+    }
+
+    let pets: Vec<PetView> = []
+    for i in 1..PET_COUNT {
+        let pid = i.to_u32()
+        let req = pet_unlock_mat(pid)
+        pets.push(PetView {
+            id: pid,
+            name: pet_name(pid),
+            desc: pet_desc(pid),
+            unlocked: s.hero.unlocked_pets[i],
+            active: s.hero.active_pet == pid,
+            unlock_gold: pet_unlock_gold(pid),
+            unlock_mat_id: req.mat_id,
+            unlock_mat_qty: req.qty,
+        })
+    }
+
+    let potions: Vec<PotionView> = []
+    for i in 0..POTION_COUNT {
+        let pid = i.to_u32()
+        potions.push(PotionView {
+            id: pid,
+            name: potion_name(pid),
+            desc: potion_desc(pid),
+            qty: s.potions[i],
+            brew_gold: potion_brew_gold(pid),
+            reqs: potion_brew_reqs(pid),
+        })
+    }
+
+    let bestiary: Vec<BestiaryEntry> = []
+    for i in 0..MONSTER_COUNT {
+        let mid = i.to_u32()
+        let md = monster_def(mid)
+        let k = if i < s.bestiary.len() { s.bestiary[i] } else { 0 }
+        let b_pct = if k >= 250 { 25 } else if k >= 100 { 15 } else if k >= 30 { 8 } else if k >= 10 { 4 } else { 0 }
+        bestiary.push(BestiaryEntry {
+            monster_id: mid,
+            name: md.name,
+            zone_id: md.zone_id,
+            is_boss: md.is_boss,
+            kills: k,
+            bonus_pct: b_pct,
+        })
+    }
+
+    let sets: Vec<SetBonusView> = [
+        SetBonusView { set_id: SET_SYLVOMBRE, name: set_name(SET_SYLVOMBRE), pieces: st.set_sylvombre, bonus2: set_bonus2_desc(SET_SYLVOMBRE), bonus4: set_bonus4_desc(SET_SYLVOMBRE) },
+        SetBonusView { set_id: SET_IRONRED, name: set_name(SET_IRONRED), pieces: st.set_ironred, bonus2: set_bonus2_desc(SET_IRONRED), bonus4: set_bonus4_desc(SET_IRONRED) },
+        SetBonusView { set_id: SET_MISTS, name: set_name(SET_MISTS), pieces: st.set_mists, bonus2: set_bonus2_desc(SET_MISTS), bonus4: set_bonus4_desc(SET_MISTS) },
+        SetBonusView { set_id: SET_DRAGONSLAYER, name: set_name(SET_DRAGONSLAYER), pieces: st.set_dragon, bonus2: set_bonus2_desc(SET_DRAGONSLAYER), bonus4: set_bonus4_desc(SET_DRAGONSLAYER) },
+    ]
+
+    let asc_gain = calc_ascension_gain(s)
+    Snapshot {
+        hero_name: s.hero.name.clone(),
+        level: s.hero.level,
+        xp: s.hero.xp,
+        xp_next: xp_for_level(s.hero.level),
+        gold: s.hero.gold,
+        hp: std.num.min(s.hero.hp, st.max_hp),
+        max_hp: st.max_hp,
+        mp: std.num.min(s.hero.mp, st.max_mp),
+        max_mp: st.max_mp,
+        shield_hp: s.buffs.shield_hp,
+        forge_level: s.hero.forge_level,
+        forge_xp: s.hero.forge_xp,
+        forge_xp_next: forge_xp_for_level(s.hero.forge_level),
+        ascension_count: s.hero.ascension_count,
+        ascension_shards: s.hero.ascension_shards,
+        ascension_gain: asc_gain,
+        can_ascend: asc_gain > 0,
+        total_kills: s.hero.total_kills,
+        total_bosses: s.hero.total_bosses,
+        total_crafted: s.hero.total_crafted,
+        total_gold_earned: s.hero.total_gold_earned,
+        total_spells_cast: s.hero.total_spells_cast,
+        in_village: s.combat.in_village,
+        zone_id: s.combat.zone_id,
+        last_zone_id: s.combat.last_zone_id,
+        wave: s.combat.wave,
+        combo_count: s.combat.combo_count,
+        auto_boss: s.combat.auto_boss,
+        auto_retreat: s.combat.auto_retreat,
+        auto_sell_common: s.combat.auto_sell_common,
+        auto_cast_all: s.combat.auto_cast_all,
+        fury_rem_ms: s.buffs.fury_ms,
+        fortune_rem_ms: s.buffs.fortune_ms,
+        aegis_rem_ms: s.buffs.aegis_ms,
+        active_pet: s.hero.active_pet,
+        stats: st,
+        monster: mv,
+        hotbar: move hotbar,
+        equipped: move equipped,
+        inventory: s.inventory.clone(),
+        materials: move mats,
+        spells: move spells,
+        buildings: move buildings,
+        zones: move zones,
+        pets: move pets,
+        potions: move potions,
+        quests: s.quests.clone(),
+        bestiary: move bestiary,
+        sets: move sets,
+        offline: eng.offline,
+        total_loot_value: calc_loot_value(s, false),
+        surplus_loot_value: calc_loot_value(s, true),
+        last_crafted: eng.last_crafted.clone(),
+        last_message: eng.last_message.clone(),
+    }
+}
+
+pub fn prepare_snapshot(mut eng: GameEngine) -> u32 {
+    let snap = build_snapshot(eng)
+    eng.snapshot_buf = std.json.encode(snap)
+    eng.dirty = false
+    eng.snapshot_buf.len().to_u32()
+}
+
+pub fn prepare_save(mut eng: GameEngine) -> u32 {
+    eng.save_buf = std.json.encode(eng.save)
+    eng.save_buf.len().to_u32()
+}
+
+pub fn prepare_events(mut eng: GameEngine) -> u32 {
+    eng.events_buf = std.json.encode(eng.events)
+    eng.events.clear()
+    eng.events_buf.len().to_u32()
+}
+
+pub fn import_save_bytes(mut eng: GameEngine, bytes: [u8]) -> u32 {
+    let parsed: Option<SaveData> = try {
+        .Some(std.json.decode_bytes<SaveData>(bytes)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    let .Some(loaded) = parsed else {
+        set_msg(mut eng, "Sauvegarde invalide ou corrompue.")
+        return 0u32
+    }
+    normalize_save(mut loaded)
+    ensure_starter_quests(mut loaded)
+    eng.save = move loaded
+    eng.offline = OfflineSummary { active: false }
+    eng.dirty = true
+    set_msg(mut eng, "Partie chargée ! Bon retour à Valbrume.")
+    1u32
+}
+
+pub fn dispatch_command(mut eng: GameEngine, bytes: [u8]) -> u32 {
+    let parsed: Option<Command> = try {
+        .Some(std.json.decode_bytes<Command>(bytes)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    let .Some(cmd) = parsed else {
+        set_msg(mut eng, "Commande invalide.")
+        return 0u32
+    }
+    let ok = match cmd.op {
+        "travel" => travel_to_zone(mut eng, cmd.a.to_u32()),
+        "tap_attack" => tap_attack(mut eng),
+        "cast_spell" => trigger_spell(mut eng, cmd.a, false),
+        "learn_spell" => learn_or_upgrade_spell(mut eng, cmd.a.to_u32()),
+        "set_hotbar" => set_hotbar_spell(mut eng, cmd.a, cmd.b.to_u32()),
+        "toggle_hotbar_auto" => toggle_hotbar_autocast(mut eng, cmd.a),
+        "sell_mat" => sell_material(mut eng, cmd.a.to_u32(), cmd.b),
+        "sell_all" => sell_all_loot(mut eng, cmd.flag),
+        "craft" => craft_equipment(mut eng, cmd.a.to_u32(), cmd.b.to_u32(), cmd.c.to_u32(), cmd.d.to_u32()),
+        "enhance" => enhance_equipment(mut eng, cmd.a),
+        "reforge" => reforge_equipment(mut eng, cmd.a, cmd.b.to_u32()),
+        "salvage" => salvage_equipment(mut eng, cmd.a),
+        "equip" => equip_item(mut eng, cmd.a),
+        "unequip" => unequip_slot(mut eng, cmd.a.to_u32()),
+        "lock_item" => toggle_lock_item(mut eng, cmd.a),
+        "upgrade_building" => upgrade_building(mut eng, cmd.a.to_u32()),
+        "brew_potion" => brew_potion(mut eng, cmd.a.to_u32()),
+        "use_potion" => use_potion(mut eng, cmd.a.to_u32()),
+        "claim_quest" => claim_quest(mut eng, cmd.a),
+        "select_pet" => unlock_or_select_pet(mut eng, cmd.a.to_u32()),
+        "ascend" => perform_ascension(mut eng),
+        "toggle_auto_boss" => {
+            eng.save.combat.auto_boss = !eng.save.combat.auto_boss
+            eng.dirty = true
+            true
+        }
+        "toggle_auto_retreat" => {
+            eng.save.combat.auto_retreat = !eng.save.combat.auto_retreat
+            eng.dirty = true
+            true
+        }
+        "toggle_auto_sell" => {
+            eng.save.combat.auto_sell_common = !eng.save.combat.auto_sell_common
+            eng.dirty = true
+            true
+        }
+        "toggle_auto_cast_all" => {
+            eng.save.combat.auto_cast_all = !eng.save.combat.auto_cast_all
+            eng.dirty = true
+            true
+        }
+        "dismiss_offline" => {
+            eng.offline = OfflineSummary { active: false }
+            eng.dirty = true
+            true
+        }
+        "reset_game" => {
+            let seed = eng.save.rng.next_u64()
+            eng.save = create_initial_save(seed)
+            eng.events.clear()
+            eng.offline = OfflineSummary { active: false }
+            eng.last_crafted = .None
+            set_msg(mut eng, "Nouvelle chronique commencée à Valbrume !")
+            true
+        }
+        _ => {
+            set_msg(mut eng, "Action non reconnue.")
+            false
+        }
+    }
+    eng.dirty = true
+    if ok { 1u32 } else { 0u32 }
+}
+
+/// Écrit 48 floats décrivant l'état temps réel de la scène voxel 3D (60 FPS, zéro allocation JSON).
+pub fn pack_render_state(eng: GameEngine, mut out: [f32]) -> u32 {
+    if out.len() < RENDER_FLOAT_COUNT { return 0u32 }
+    let s = eng.save
+    let st = calc_stats(s)
+    let hp_pct = if st.max_hp > 0 { s.hero.hp.to_f32() / st.max_hp.to_f32() } else { 0.0f32 }
+    let mp_pct = if st.max_mp > 0 { s.hero.mp.to_f32() / st.max_mp.to_f32() } else { 0.0f32 }
+    let sh_pct = if st.max_hp > 0 { std.f32.min(s.buffs.shield_hp.to_f32() / st.max_hp.to_f32(), 1.0f32) } else { 0.0f32 }
+    let m_hp_pct = if s.combat.monster_max_hp > 0 { s.combat.monster_hp.to_f32() / s.combat.monster_max_hp.to_f32() } else { 0.0f32 }
+
+    out[0] = (s.time_ms.to_f32()) * 0.001f32
+    out[1] = if s.combat.in_village { 1.0f32 } else { 0.0f32 }
+    out[2] = s.combat.zone_id.to_f32()
+    out[3] = s.combat.wave.to_f32()
+
+    out[4] = (s.combat.hero_x_mm.to_f32()) * 0.001f32
+    out[5] = s.combat.hero_swing_ms.to_f32() / 280.0f32
+    out[6] = s.combat.hero_cast_ms.to_f32() / 450.0f32
+    out[7] = hp_pct
+    out[8] = mp_pct
+    out[9] = sh_pct
+    out[10] = st.weapon_kind.to_f32()
+    out[11] = st.weapon_tier.to_f32()
+    out[12] = st.weapon_enhance.to_f32()
+    out[13] = st.armor_tier.to_f32()
+    out[14] = if st.has_helmet { (st.helmet_tier + 1u32).to_f32() } else { 0.0f32 }
+    out[15] = if st.has_offhand { (st.offhand_tier + 1u32).to_f32() } else { 0.0f32 }
+
+    out[16] = if s.combat.monster_alive { 1.0f32 } else { 0.0f32 }
+    out[17] = s.combat.monster_id.to_f32()
+    out[18] = if s.combat.monster_is_boss { 1.0f32 } else { 0.0f32 }
+    out[19] = m_hp_pct
+    out[20] = s.combat.monster_hit_flash_ms.to_f32() / 140.0f32
+    out[21] = if s.combat.monster_burn_ms > 0u32 { 1.0f32 } else { 0.0f32 }
+    out[22] = if s.combat.monster_slow_ms > 0u32 { 1.0f32 } else { 0.0f32 }
+    out[23] = if s.combat.monster_stun_ms > 0u32 { 1.0f32 } else { 0.0f32 }
+
+    out[24] = s.hero.active_pet.to_f32()
+    out[25] = s.village.forge_lvl.to_f32()
+    out[26] = s.village.market_lvl.to_f32()
+    out[27] = s.village.tower_lvl.to_f32()
+    out[28] = s.village.inn_lvl.to_f32()
+    out[29] = eng.camera_shake_ms.to_f32() * 0.001f32
+    out[30] = s.combat.combo_count.to_f32()
+    out[31] = if s.buffs.fury_ms > 0u32 { 1.0f32 } else { 0.0f32 }
+    out[32] = if s.buffs.fortune_ms > 0u32 { 1.0f32 } else { 0.0f32 }
+    out[33] = s.hero.level.to_f32()
+    out[34] = s.combat.phase.to_f32()
+    out[35] = s.hero.ascension_shards.to_f32()
+    for i in 36..RENDER_FLOAT_COUNT {
+        out[i] = 0.0f32
+    }
+    RENDER_FLOAT_COUNT.to_u32()
+}

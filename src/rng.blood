@@ -1,0 +1,83 @@
+namespace valbrume
+
+/// Deterministic SplitMix64 PRNG serialized directly in SaveData.
+@derive(std.Json, Eq, Copy)
+pub struct Rng {
+    state: u64 = 0x9e37_79b9_7f4a_7c15u64
+}
+
+pub fn Rng.new(seed: u64) -> Rng {
+    let s = if seed == 0 { 0x9e37_79b9_7f4a_7c15u64 } else { seed }
+    Rng { state: s }
+}
+
+@overflow(wrap)
+pub fn Rng.next_u64(mut r: Rng) -> u64 {
+    r.state = r.state + 0x9e37_79b9_7f4a_7c15u64
+    let z = r.state
+    z = (z ^ (z >> 30)) * 0xbf58_476d_1ce4_e5b9u64
+    z = (z ^ (z >> 27)) * 0x94d0_49bb_1331_11ebu64
+    z ^ (z >> 31)
+}
+
+/// Returns a value in [lo, hi] inclusive. If hi <= lo, returns lo.
+pub fn Rng.range_u64(mut r: Rng, lo: u64, hi: u64) -> u64 {
+    if hi <= lo { return lo }
+    let span = (hi - lo) + 1
+    lo + (r.next_u64() % span)
+}
+
+/// Returns true with probability bps / 10000.
+pub fn Rng.chance_bps(mut r: Rng, bps: u64) -> bool {
+    if bps == 0 { return false }
+    if bps >= 10_000 { return true }
+    (r.next_u64() % 10_000) < bps
+}
+
+/// Saturating subtraction for u64.
+pub fn sub_sat(a: u64, b: u64) -> u64 {
+    if a > b { a - b } else { 0 }
+}
+
+/// Saturating subtraction for u32.
+pub fn sub_sat32(a: u32, b: u32) -> u32 {
+    if a > b { a - b } else { 0u32 }
+}
+
+/// Multiply by basis points and divide by 10000 safely.
+pub fn mul_bps(v: u64, bps: u64) -> u64 {
+    if v == 0 || bps == 0 { return 0 }
+    if v > 1_000_000_000_000 {
+        (v / 10_000) * bps
+    } else {
+        (v * bps) / 10_000
+    }
+}
+
+/// Ensure vector has at least `n` elements filled with `fill`.
+pub fn ensure_vec_u64(mut v: Vec<u64>, n: u64, fill: u64) {
+    if v.len() < n {
+        v.reserve(n - v.len())
+        while v.len() < n {
+            v.push(fill)
+        }
+    }
+}
+
+pub fn ensure_vec_u32(mut v: Vec<u32>, n: u64, fill: u32) {
+    if v.len() < n {
+        v.reserve(n - v.len())
+        while v.len() < n {
+            v.push(fill)
+        }
+    }
+}
+
+pub fn ensure_vec_bool(mut v: Vec<bool>, n: u64, fill: bool) {
+    if v.len() < n {
+        v.reserve(n - v.len())
+        while v.len() < n {
+            v.push(fill)
+        }
+    }
+}

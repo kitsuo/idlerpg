@@ -1,0 +1,439 @@
+namespace valbrume
+
+pub fn push_event(mut eng: GameEngine, kind: u32, value: u64, crit: bool, spell_id: u32, color_id: u32, label: str) {
+    if eng.events.len() >= MAX_EVENTS {
+        let removed = try {
+            let _ = eng.events.remove(0)?
+            true
+        } catch {
+            NotFound { .. } => false
+        }
+        if !removed { return }
+    }
+    eng.events.push(FxEvent {
+        kind: kind,
+        value: value,
+        crit: crit,
+        spell_id: spell_id,
+        color_id: color_id,
+        label: label.clone(),
+    })
+}
+
+pub fn set_msg(mut eng: GameEngine, msg: str) {
+    eng.last_message = msg.clone()
+    eng.dirty = true
+}
+
+pub fn normalize_save(mut s: SaveData) {
+    ensure_vec_u64(mut s.hero.equipped_ids, SLOT_COUNT, 0)
+    ensure_vec_bool(mut s.hero.unlocked_pets, PET_COUNT, false)
+    s.hero.unlocked_pets[0] = true
+    ensure_vec_bool(mut s.village.boss_cleared, ZONE_COUNT, false)
+    ensure_vec_u64(mut s.materials, MAT_COUNT, 0)
+    ensure_vec_u64(mut s.potions, POTION_COUNT, 0)
+    ensure_vec_u64(mut s.bestiary, MONSTER_COUNT, 0)
+    while s.spells.len() < SPELL_COUNT {
+        let id = s.spells.len().to_u32()
+        let rank = if id == 0u32 { 1u32 } else { 0u32 }
+        s.spells.push(SpellProgress { spell_id: id, rank: rank, cooldown_ms: 0u32 })
+    }
+    while s.hotbar.len() < HOTBAR_SIZE {
+        let idx = s.hotbar.len()
+        let sid = if idx == 0 { SPELL_SPARK } else { 99u32 }
+        s.hotbar.push(sid)
+    }
+    ensure_vec_bool(mut s.hotbar_auto, HOTBAR_SIZE, true)
+    if s.hero.level < 1 { s.hero.level = 1 }
+    if s.hero.forge_level < 1 { s.hero.forge_level = 1 }
+    if s.hero.best_zone < 1u32 { s.hero.best_zone = 1u32 }
+    if s.hero.best_zone >= ZONE_COUNT.to_u32() { s.hero.best_zone = (ZONE_COUNT - 1).to_u32() }
+    if s.village.forge_lvl < 1u32 { s.village.forge_lvl = 1u32 }
+    if s.village.market_lvl < 1u32 { s.village.market_lvl = 1u32 }
+    if s.village.tower_lvl < 1u32 { s.village.tower_lvl = 1u32 }
+    if s.village.inn_lvl < 1u32 { s.village.inn_lvl = 1u32 }
+    if s.combat.wave < 1u32 { s.combat.wave = 1u32 }
+    if s.combat.wave > 10u32 { s.combat.wave = 10u32 }
+    if s.combat.last_zone_id < 1u32 || s.combat.last_zone_id > s.hero.best_zone {
+        s.combat.last_zone_id = 1u32
+    }
+}
+
+pub fn find_item_index(inv: Vec<EquipmentItem>, item_id: u64) -> Option<u64> {
+    if item_id == 0 { return .None }
+    for i in 0..inv.len() {
+        if inv[i].id == item_id { return .Some(i) }
+    }
+    .None
+}
+
+pub fn is_item_equipped(s: SaveData, item_id: u64) -> bool {
+    if item_id == 0 { return false }
+    for i in 0..s.hero.equipped_ids.len() {
+        if s.hero.equipped_ids[i] == item_id { return true }
+    }
+    false
+}
+
+pub fn enhance_scale_bps(level: u32) -> u64 {
+    10_000 + (level.to_u64() * 1200)
+}
+
+pub fn bestiary_bonus_bps(kills: u64) -> u64 {
+    let pct = if kills >= 250 { 25 } else if kills >= 100 { 15 } else if kills >= 30 { 8 } else if kills >= 10 { 4 } else { 0 }
+    10_000 + (pct * 100)
+}
+
+pub fn calc_stats(s: SaveData) -> DerivedStats {
+    let lvl = std.num.max(s.hero.level, 1)
+    let lvl_m1 = sub_sat(lvl, 1)
+    let max_hp: u64 = 120 + (lvl_m1 * 28) + (lvl_m1 * lvl_m1)
+    let max_mp: u64 = 55 + (lvl_m1 * 8)
+    let atk: u64 = 14 + (lvl_m1 * 4)
+    let mag: u64 = 11 + (lvl_m1 * 4)
+    let def: u64 = 4 + (lvl_m1 * 2)
+    let crit_bps: u64 = 800
+    let speed_bps: u64 = 10_000
+    let gold_bps: u64 = 10_000
+    let loot_bps: u64 = 10_000
+    let lifesteal_bps: u64 = 0
+    let mp_regen: u64 = 3 + (s.village.tower_lvl.to_u64() / 2)
+    let cd_bps: u64 = 10_000
+
+    let set_sylv: u32 = 0u32
+    let set_iron: u32 = 0u32
+    let set_mist: u32 = 0u32
+    let set_drag: u32 = 0u32
+
+    let w_kind: u32 = WEAPON_SWORD
+    let w_tier: u32 = TIER_WOOD
+    let w_enh: u32 = 0u32
+    let off_tier: u32 = 0u32
+    let helm_tier: u32 = 0u32
+    let arm_tier: u32 = 0u32
+    let has_off = false
+    let has_helm = false
+
+    for slot in 0..s.hero.equipped_ids.len() {
+        let eid = s.hero.equipped_ids[slot]
+        if eid != 0 {
+            let idx_opt = find_item_index(s.inventory, eid)
+            if idx_opt is .Some(idx) {
+                let it = s.inventory[idx].clone()
+                let sc = enhance_scale_bps(it.enhance_level)
+                atk += mul_bps(it.atk, sc)
+                mag += mul_bps(it.mag, sc)
+                def += mul_bps(it.def, sc)
+                max_hp += mul_bps(it.hp, sc)
+                max_mp += mul_bps(it.mp, sc)
+                crit_bps += it.crit_bps
+                speed_bps += it.speed_bps
+                gold_bps += it.gold_bps
+                loot_bps += it.loot_bps
+                lifesteal_bps += it.lifesteal_bps
+                mp_regen += it.mp_regen
+                cd_bps = sub_sat(cd_bps, it.cd_bps)
+
+                if it.set_id == SET_SYLVOMBRE { set_sylv += 1u32 }
+                else if it.set_id == SET_IRONRED { set_iron += 1u32 }
+                else if it.set_id == SET_MISTS { set_mist += 1u32 }
+                else if it.set_id == SET_DRAGONSLAYER { set_drag += 1u32 }
+
+                if slot == SLOT_WEAPON.to_u64() {
+                    w_kind = it.weapon_kind
+                    w_tier = it.tier
+                    w_enh = it.enhance_level
+                } else if slot == SLOT_OFFHAND.to_u64() {
+                    off_tier = it.tier
+                    has_off = true
+                } else if slot == SLOT_HELMET.to_u64() {
+                    helm_tier = it.tier
+                    has_helm = true
+                } else if slot == SLOT_ARMOR.to_u64() {
+                    arm_tier = it.tier
+                }
+            }
+        }
+    }
+
+    // Bonus de panoplies (Sets 2p / 4p)
+    if set_sylv >= 2u32 {
+        speed_bps += 1200
+        crit_bps += 500
+    }
+    if set_sylv >= 4u32 {
+        loot_bps += 3000
+        lifesteal_bps += 800
+    }
+    if set_iron >= 2u32 {
+        def = mul_bps(def, 12_500)
+        max_hp = mul_bps(max_hp, 12_000)
+    }
+    if set_iron >= 4u32 {
+        max_hp = mul_bps(max_hp, 13_500)
+        atk = mul_bps(atk, 11_200)
+    }
+    if set_mist >= 2u32 {
+        mag = mul_bps(mag, 12_500)
+        mp_regen += 4
+    }
+    if set_mist >= 4u32 {
+        mag = mul_bps(mag, 14_000)
+        cd_bps = sub_sat(cd_bps, 2000)
+    }
+    if set_drag >= 2u32 {
+        atk = mul_bps(atk, 12_200)
+        crit_bps += 1000
+    }
+    if set_drag >= 4u32 {
+        gold_bps += 5000
+        atk = mul_bps(atk, 13_500)
+        mag = mul_bps(mag, 12_500)
+        lifesteal_bps += 1000
+    }
+
+    // Bonus des bâtiments du village
+    let tower_bonus_bps = 10_000 + (sub_sat(s.village.tower_lvl.to_u64(), 1) * 600)
+    mag = mul_bps(mag, tower_bonus_bps)
+
+    let hp_regen_village = 18 + (s.village.inn_lvl.to_u64() * 14) + (max_hp / 8)
+    let sell_bps = 10_000 + (sub_sat(s.village.market_lvl.to_u64(), 1) * 1000)
+
+    // Bonus du familier actif
+    if s.hero.active_pet == PET_WOLF {
+        atk = mul_bps(atk, 11_200)
+    } else if s.hero.active_pet == PET_OWL {
+        mag = mul_bps(mag, 11_800)
+        mp_regen += 3
+    } else if s.hero.active_pet == PET_GOLEM {
+        def = mul_bps(def, 12_500)
+        loot_bps += 2000
+    } else if s.hero.active_pet == PET_DRAKE {
+        crit_bps += 1000
+        gold_bps += 3500
+    }
+
+    // Bonus d'Ascension (Éclats d'Éternité : +15% stats, +20% or/butin par éclat)
+    if s.hero.ascension_shards > 0 {
+        let stat_mult = 10_000 + (s.hero.ascension_shards * 1500)
+        let eco_mult = 10_000 + (s.hero.ascension_shards * 2000)
+        atk = mul_bps(atk, stat_mult)
+        mag = mul_bps(mag, stat_mult)
+        def = mul_bps(def, stat_mult)
+        max_hp = mul_bps(max_hp, stat_mult)
+        gold_bps = mul_bps(gold_bps, eco_mult)
+        loot_bps = mul_bps(loot_bps, eco_mult)
+    }
+
+    // Buffs actifs
+    if s.buffs.fury_ms > 0u32 {
+        atk = mul_bps(atk, 13_500)
+        mag = mul_bps(mag, 12_500)
+        speed_bps += 2500
+    }
+    if s.buffs.fortune_ms > 0u32 {
+        gold_bps += 5000
+        loot_bps += 4000
+    }
+    if s.buffs.aegis_ms > 0u32 {
+        def = mul_bps(def, 12_500)
+    }
+
+    // Bestiaire contre le monstre actuel
+    let b_dmg_bps = 10_000
+    if s.combat.monster_alive && s.combat.monster_id.to_u64() < s.bestiary.len() {
+        b_dmg_bps = bestiary_bonus_bps(s.bestiary[s.combat.monster_id.to_u64()])
+    }
+
+    let clamped_crit = std.num.clamp(crit_bps, 0, 8500)
+    let clamped_speed = std.num.clamp(speed_bps, 6000, 32_000)
+    let clamped_cd = std.num.clamp(cd_bps, 4500, 10_000)
+    let clamped_ls = std.num.clamp(lifesteal_bps, 0, 4500)
+
+    DerivedStats {
+        max_hp: max_hp,
+        max_mp: max_mp,
+        atk: std.num.max(atk, 1),
+        mag: std.num.max(mag, 1),
+        def: def,
+        crit_bps: clamped_crit,
+        speed_bps: clamped_speed,
+        gold_bps: gold_bps,
+        loot_bps: loot_bps,
+        lifesteal_bps: clamped_ls,
+        mp_regen: mp_regen,
+        hp_regen_village: hp_regen_village,
+        cd_bps: clamped_cd,
+        sell_bps: sell_bps,
+        bestiary_dmg_bps: b_dmg_bps,
+        set_sylvombre: set_sylv,
+        set_ironred: set_iron,
+        set_mists: set_mist,
+        set_dragon: set_drag,
+        weapon_kind: w_kind,
+        weapon_tier: w_tier,
+        weapon_enhance: w_enh,
+        offhand_tier: off_tier,
+        helmet_tier: helm_tier,
+        armor_tier: arm_tier,
+        has_offhand: has_off,
+        has_helmet: has_helm,
+    }
+}
+
+pub fn has_reqs(s: SaveData, gold: u64, reqs: Vec<MatReq>) -> bool {
+    if s.hero.gold < gold { return false }
+    for i in 0..reqs.len() {
+        let r = reqs[i]
+        let idx = r.mat_id.to_u64()
+        if idx >= s.materials.len() { return false }
+        if s.materials[idx] < r.qty { return false }
+    }
+    true
+}
+
+pub fn spend_reqs(mut s: SaveData, gold: u64, reqs: Vec<MatReq>) {
+    s.hero.gold = sub_sat(s.hero.gold, gold)
+    for i in 0..reqs.len() {
+        let r = reqs[i]
+        let idx = r.mat_id.to_u64()
+        if idx < s.materials.len() {
+            s.materials[idx] = sub_sat(s.materials[idx], r.qty)
+        }
+    }
+}
+
+pub fn advance_quests(mut eng: GameEngine, kind: u32, target_id: u32, amount: u64) {
+    for i in 0..eng.save.quests.len() {
+        if eng.save.quests[i].claimed { continue }
+        let qk = eng.save.quests[i].kind
+        let qt = eng.save.quests[i].target_id
+        let matches = qk == kind && (qt == 0u32 || qt == target_id)
+        if matches {
+            let next_p = eng.save.quests[i].progress + amount
+            let g = eng.save.quests[i].goal
+            eng.save.quests[i].progress = std.num.min(next_p, g)
+        }
+    }
+}
+
+pub fn generate_quest(mut s: SaveData, slot_idx: u64) -> QuestEntry {
+    let qid = s.next_quest_id
+    s.next_quest_id += 1
+    let z = std.num.clamp(s.hero.best_zone.to_u64(), 1, 5).to_u32()
+    let lvl = s.hero.level
+    let mult = 1 + (z.to_u64() * z.to_u64())
+    let kind = (slot_idx % 5).to_u32()
+    match kind {
+        0u32 => {
+            let goal = 8 + (z.to_u64() * 3)
+            QuestEntry {
+                id: qid,
+                kind: QUEST_KILL_ZONE,
+                target_id: z,
+                title: "Chasser $goal monstres — ${zone_name(z)}",
+                progress: 0,
+                goal: goal,
+                reward_gold: 60 * mult + (lvl * 12),
+                reward_xp: 55 * mult + (lvl * 10),
+                reward_mat_id: if z == 1u32 { MAT_COPPER_ORE } else if z == 2u32 { MAT_IRON_ORE } else if z == 3u32 { MAT_RUNIC_SHARD } else if z == 4u32 { MAT_MIST_CRYSTAL } else { MAT_DRAGON_SCALE },
+                reward_mat_qty: 2 + z.to_u64(),
+                claimed: false,
+            }
+        }
+        1u32 => QuestEntry {
+            id: qid,
+            kind: QUEST_KILL_BOSS,
+            target_id: 0u32,
+            title: "Terrasser 1 Boss de zone",
+            progress: 0,
+            goal: 1,
+            reward_gold: 130 * mult + (lvl * 25),
+            reward_xp: 120 * mult + (lvl * 20),
+            reward_mat_id: if z <= 2u32 { MAT_EMBER_HEART } else if z <= 4u32 { MAT_ARCANE_ESSENCE } else { MAT_SOLAR_SEAL },
+            reward_mat_qty: 2,
+            claimed: false,
+        },
+        2u32 => QuestEntry {
+            id: qid,
+            kind: QUEST_CRAFT,
+            target_id: 0u32,
+            title: "Forger 2 équipements à Valbrume",
+            progress: 0,
+            goal: 2,
+            reward_gold: 90 * mult,
+            reward_xp: 80 * mult,
+            reward_mat_id: if z <= 2u32 { MAT_IRON_ORE } else { MAT_MITHRIL_ORE },
+            reward_mat_qty: 3,
+            claimed: false,
+        },
+        3u32 => {
+            let g_goal = 80 * mult
+            QuestEntry {
+                id: qid,
+                kind: QUEST_SELL_GOLD,
+                target_id: 0u32,
+                title: "Vendre du butin pour $g_goal Or",
+                progress: 0,
+                goal: g_goal,
+                reward_gold: 75 * mult,
+                reward_xp: 65 * mult,
+                reward_mat_id: MAT_ARCANE_ESSENCE,
+                reward_mat_qty: 2 + (z.to_u64() / 2),
+                claimed: false,
+            }
+        }
+        _ => QuestEntry {
+            id: qid,
+            kind: QUEST_CAST_SPELL,
+            target_id: 0u32,
+            title: "Lancer 12 sorts au combat",
+            progress: 0,
+            goal: 12,
+            reward_gold: 70 * mult,
+            reward_xp: 90 * mult,
+            reward_mat_id: if z <= 2u32 { MAT_FROST_CORE } else { MAT_RUNIC_SHARD },
+            reward_mat_qty: 2,
+            claimed: false,
+        },
+    }
+}
+
+pub fn ensure_starter_quests(mut s: SaveData) {
+    while s.quests.len() < 4 {
+        let idx = s.quests.len()
+        let q = generate_quest(mut s, idx)
+        s.quests.push(move q)
+    }
+}
+
+pub fn grant_xp(mut eng: GameEngine, amount: u64) {
+    eng.save.hero.xp += amount
+    let st = calc_stats(eng.save)
+    while eng.save.hero.xp >= xp_for_level(eng.save.hero.level) {
+        let need = xp_for_level(eng.save.hero.level)
+        eng.save.hero.xp = sub_sat(eng.save.hero.xp, need)
+        eng.save.hero.level += 1
+        let new_st = calc_stats(eng.save)
+        eng.save.hero.hp = new_st.max_hp
+        eng.save.hero.mp = new_st.max_mp
+        push_event(mut eng, FX_LEVEL_UP, eng.save.hero.level, false, 0u32, 0u32, "Niveau ${eng.save.hero.level} !")
+    }
+    if eng.save.hero.hp > st.max_hp && eng.save.hero.xp < xp_for_level(eng.save.hero.level) {
+        // garde les PV cohérents après recalcul si besoin
+        let cur_st = calc_stats(eng.save)
+        if eng.save.hero.hp > cur_st.max_hp {
+            eng.save.hero.hp = cur_st.max_hp
+        }
+    }
+}
+
+pub fn grant_forge_xp(mut eng: GameEngine, amount: u64) {
+    eng.save.hero.forge_xp += amount
+    while eng.save.hero.forge_xp >= forge_xp_for_level(eng.save.hero.forge_level) {
+        let need = forge_xp_for_level(eng.save.hero.forge_level)
+        eng.save.hero.forge_xp = sub_sat(eng.save.hero.forge_xp, need)
+        eng.save.hero.forge_level += 1
+        push_event(mut eng, FX_TOAST, eng.save.hero.forge_level, false, 0u32, 2u32, "Maîtrise Forge Niv. ${eng.save.hero.forge_level} !")
+    }
+}

@@ -1,0 +1,103 @@
+namespace valbrume
+
+priv fn copy_str_to_slice(src: str, mut out: [u8]) -> u32 {
+    let bytes = std.bytes.of_str(src)
+    let n = std.num.min(bytes.len(), out.len())
+    for i in 0..n {
+        out[i] = bytes[i]
+    }
+    n.to_u32()
+}
+
+@export("game_new")
+pub fn game_new(seed: u64) -> u64 {
+    std.hot.box_new<GameEngine>(engine_new(seed))
+}
+
+@export("game_drop")
+pub fn game_drop(handle: u64) -> bool {
+    std.hot.try_box_drop<GameEngine>(handle)
+}
+
+@export("game_tick")
+pub fn game_tick(handle: u64, dt_ms: u32) -> u32 {
+    let .Some(eng) = std.hot.try_box_take<GameEngine>(handle) else { return 0u32 }
+    defer { std.hot.box_put<GameEngine>(handle, move eng) }
+    tick_engine(mut eng, dt_ms)
+}
+
+@export("game_offline")
+pub fn game_offline(handle: u64, elapsed_secs: u64) -> u32 {
+    let .Some(eng) = std.hot.try_box_take<GameEngine>(handle) else { return 0u32 }
+    defer { std.hot.box_put<GameEngine>(handle, move eng) }
+    simulate_offline(mut eng, elapsed_secs)
+}
+
+@export("game_command")
+pub fn game_command(handle: u64, input: [u8]) -> u32 {
+    let .Some(eng) = std.hot.try_box_take<GameEngine>(handle) else { return 0u32 }
+    defer { std.hot.box_put<GameEngine>(handle, move eng) }
+    dispatch_command(mut eng, input)
+}
+
+@export("game_load_save")
+pub fn game_load_save(handle: u64, input: [u8]) -> u32 {
+    let .Some(eng) = std.hot.try_box_take<GameEngine>(handle) else { return 0u32 }
+    defer { std.hot.box_put<GameEngine>(handle, move eng) }
+    import_save_bytes(mut eng, input)
+}
+
+@export("game_render_state")
+pub fn game_render_state(handle: u64, mut out: [f32]) -> u32 {
+    let .Some(eng) = std.hot.try_box_take<GameEngine>(handle) else { return 0u32 }
+    defer { std.hot.box_put<GameEngine>(handle, move eng) }
+    let len = out.len()
+    pack_render_state(eng, mut out[0u64..len])
+}
+
+@export("game_snapshot_prepare")
+pub fn game_snapshot_prepare(handle: u64) -> u32 {
+    let .Some(eng) = std.hot.try_box_take<GameEngine>(handle) else { return 0u32 }
+    defer { std.hot.box_put<GameEngine>(handle, move eng) }
+    prepare_snapshot(mut eng)
+}
+
+@export("game_snapshot_copy")
+pub fn game_snapshot_copy(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(eng) = std.hot.try_box_take<GameEngine>(handle) else { return 0u32 }
+    defer { std.hot.box_put<GameEngine>(handle, move eng) }
+    let len = out.len()
+    copy_str_to_slice(eng.snapshot_buf, mut out[0u64..len])
+}
+
+@export("game_save_prepare")
+pub fn game_save_prepare(handle: u64) -> u32 {
+    let .Some(eng) = std.hot.try_box_take<GameEngine>(handle) else { return 0u32 }
+    defer { std.hot.box_put<GameEngine>(handle, move eng) }
+    prepare_save(mut eng)
+}
+
+@export("game_save_copy")
+pub fn game_save_copy(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(eng) = std.hot.try_box_take<GameEngine>(handle) else { return 0u32 }
+    defer { std.hot.box_put<GameEngine>(handle, move eng) }
+    let len = out.len()
+    copy_str_to_slice(eng.save_buf, mut out[0u64..len])
+}
+
+@export("game_events_prepare")
+pub fn game_events_prepare(handle: u64) -> u32 {
+    let .Some(eng) = std.hot.try_box_take<GameEngine>(handle) else { return 0u32 }
+    defer { std.hot.box_put<GameEngine>(handle, move eng) }
+    prepare_events(mut eng)
+}
+
+@export("game_events_copy")
+pub fn game_events_copy(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(eng) = std.hot.try_box_take<GameEngine>(handle) else { return 0u32 }
+    defer { std.hot.box_put<GameEngine>(handle, move eng) }
+    let len = out.len()
+    copy_str_to_slice(eng.events_buf, mut out[0u64..len])
+}
+
+pub fn root() -> u8 { 0u8 }

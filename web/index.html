@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="description" content="Valbrume : Chroniques Voxel — Idle RPG médiéval fantasy en 3D voxel propulsé par Blood et WebAssembly.">
+  <meta name="theme-color" content="#1d1713">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Valbrume : Chroniques Voxel — Idle RPG</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="loading-screen" class="loading-screen">
+    <div class="loading-title">VALBRUME</div>
+    <div class="muted" id="loading-msg">Chargement du moteur Blood / WebAssembly…</div>
+  </div>
+
+  <div class="app-shell">
+    <header class="top-hud">
+      <div class="brand-block">
+        <h1 class="brand-title">Valbrume</h1>
+        <span class="hero-lvl-badge" id="hud-lvl">Niv. 1</span>
+      </div>
+      <div class="hud-currencies">
+        <span class="curr-pill curr-gold" id="hud-gold">85 Or</span>
+        <span class="curr-pill curr-shard" id="hud-shards" style="display:none">0 ✦</span>
+        <button id="btn-audio" class="icon-btn" type="button" title="Son" aria-label="Activer ou couper le son">🔊</button>
+      </div>
+    </header>
+
+    <div class="main-split">
+      <section class="stage-pane" aria-label="Scène 3D Voxel">
+        <canvas id="voxel-canvas"></canvas>
+        <div id="float-layer" class="float-layer"></div>
+
+        <div class="stage-top-overlay">
+          <div id="stage-zone-chip" class="zone-chip"><strong>Valbrume</strong> • Village</div>
+          <div id="monster-bar-wrap" class="monster-bar-wrap" style="display:none">
+            <div class="monster-name-row">
+              <span id="monster-name">Slime</span>
+              <span id="monster-tags" class="monster-tags"></span>
+            </div>
+            <div class="bar-box compact">
+              <div id="monster-hp-fill" class="bar-fill bar-enemy" style="width:100%"></div>
+            </div>
+            <div style="font-size:10px;color:#dfd2be;margin-top:2px;text-align:right" id="monster-hp-txt">0 / 0</div>
+          </div>
+        </div>
+
+        <div class="stage-bottom-overlay">
+          <div id="status-toast" class="status-toast">Bienvenue à Valbrume !</div>
+
+          <div class="hero-bars-row">
+            <div class="bar-box">
+              <div id="hero-hp-fill" class="bar-fill bar-hp" style="width:100%"></div>
+              <div id="hero-shield-fill" class="bar-shield" style="width:0%"></div>
+              <div id="hero-hp-txt" class="bar-label">PV 140 / 140</div>
+            </div>
+            <div class="bar-box">
+              <div id="hero-mp-fill" class="bar-fill bar-mp" style="width:100%"></div>
+              <div id="hero-mp-txt" class="bar-label">PM 60 / 60</div>
+            </div>
+          </div>
+
+          <div class="combat-controls">
+            <div id="hotbar-row" class="hotbar-row"></div>
+            <button id="btn-travel-toggle" class="travel-cta" type="button">Aventure</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="drawer-pane">
+        <nav class="desktop-tabs" aria-label="Navigation principale">
+          <button class="nav-btn active" data-tab="world" type="button"><span class="nav-icon">🏰</span><span>Monde</span></button>
+          <button class="nav-btn" data-tab="bag" type="button"><span class="nav-icon">🎒</span><span>Sac</span></button>
+          <button class="nav-btn" data-tab="forge" type="button"><span class="nav-icon">⚒️</span><span>Forge</span></button>
+          <button class="nav-btn" data-tab="spells" type="button"><span class="nav-icon">✨</span><span>Sorts</span></button>
+          <button class="nav-btn" data-tab="hero" type="button"><span class="nav-icon">🛡️</span><span>Héros</span></button>
+        </nav>
+
+        <div id="drawer-scroll" class="drawer-scroll"></div>
+      </aside>
+    </div>
+
+    <nav class="bottom-nav" aria-label="Navigation mobile">
+      <button class="nav-btn active" data-tab="world" type="button"><span class="nav-icon">🏰</span><span>Monde</span></button>
+      <button class="nav-btn" data-tab="bag" type="button"><span class="nav-icon">🎒</span><span>Sac</span></button>
+      <button class="nav-btn" data-tab="forge" type="button"><span class="nav-icon">⚒️</span><span>Forge</span></button>
+      <button class="nav-btn" data-tab="spells" type="button"><span class="nav-icon">✨</span><span>Sorts</span></button>
+      <button class="nav-btn" data-tab="hero" type="button"><span class="nav-icon">🛡️</span><span>Héros</span></button>
+    </nav>
+  </div>
+
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div id="modal-card" class="modal-card"></div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
