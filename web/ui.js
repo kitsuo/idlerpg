@@ -1,12 +1,11 @@
 // Rendu des 5 onglets de l'interface (Monde, Sac, Forge, Sorts, Héros) et aperçu des recettes de forge.
+import { pxIcon } from './pixel_icons.js';
 
 const SLOT_NAMES = ['Arme', 'Main gauche', 'Casque', 'Armure', 'Bottes', 'Anneau'];
 const WEAPON_NAMES = ['Épée', 'Hache', 'Dagues', 'Bâton', 'Marteau'];
 const TIER_NAMES = ['Bois & Cuir', 'Cuivre', 'Fer', 'Acier Runique', 'Mithril', 'Draconium'];
 const RARITY_NAMES = ['Commun', 'Peu commun', 'Rare', 'Épique', 'Légendaire'];
 const CATALYST_NAMES = ['Aucun', 'Pierre de Braise', 'Cristal de Givre', 'Cœur de Chêne', 'Plume de Vent', 'Sceau de Fortune'];
-const SPELL_ICONS = ['⚡', '💚', '🔥', '❄️', '🛡️', '🌩️', '⚔️', '☄️', '☀️', '🌟'];
-const POTION_ICONS = ['🧪', '💧', '🔥', '🍀'];
 
 export function fmt(n) {
   const num = Number(n || 0);
@@ -147,17 +146,24 @@ export function renderHotbar(container, snap, onCast, onToggleAuto) {
       btn.title = 'Emplacement de sort vide';
       dot.className = 'auto-dot';
       cd.style.height = '0%';
-      icon.textContent = '·';
+      if (btn.dataset.iconKey !== 'empty') {
+        btn.dataset.iconKey = 'empty';
+        icon.innerHTML = pxIcon('empty', 16);
+      }
       name.textContent = 'Vide';
       sub.textContent = '';
     } else {
       const cdPct = h.cd_rem_ms > 0 ? Math.min(100, (h.cd_rem_ms / Math.max(1, h.cd_total_ms)) * 100) : 0;
       const cdLabel = h.cd_rem_ms > 0 ? `${(h.cd_rem_ms / 1000).toFixed(1)}s` : `${h.mp_cost} PM`;
+      const iconKey = `spell_${h.spell_id}`;
       btn.className = `spell-slot-btn${h.ready ? ' ready' : ''}`;
       btn.title = `${h.name} (pastille verte = lancement auto)`;
       dot.className = `auto-dot${h.auto_cast ? ' on' : ''}`;
       cd.style.height = `${cdPct}%`;
-      icon.textContent = SPELL_ICONS[h.spell_id] || '✨';
+      if (btn.dataset.iconKey !== iconKey) {
+        btn.dataset.iconKey = iconKey;
+        icon.innerHTML = pxIcon(iconKey, 16);
+      }
       name.textContent = h.name.split(' ')[0];
       sub.textContent = cdLabel;
     }
@@ -283,13 +289,13 @@ function renderWorldTab(snap) {
     <h2 class="section-title"><span>Autel d'Ascension</span></h2>
     <div class="card">
       <div class="card-sub">
-        Éclats actuels : <strong style="color:#9ec8e8">${snap.ascension_shards} ✦</strong>
+        Éclats actuels : <strong style="color:#7ce4ff;display:inline-flex;align-items:center;gap:3px">${snap.ascension_shards} ${pxIcon('shard', 12)}</strong>
         (+${snap.ascension_shards * 15}% stats, +${snap.ascension_shards * 20}% Or/Butin).<br>
         Accessible dès le Niv. 25 ou après le Boss des Mines.
       </div>
       <div class="btn-row">
         <button class="btn btn-primary btn-block" data-cmd="ascend" ${!snap.can_ascend ? 'disabled' : ''}>
-          ${snap.can_ascend ? `Ascension (+${snap.ascension_gain} ✦)` : 'Ascension verrouillée'}
+          ${snap.can_ascend ? `${pxIcon('shard', 14)}<span>Ascension (+${snap.ascension_gain})</span>` : 'Ascension verrouillée'}
         </button>
       </div>
     </div>`;
@@ -330,7 +336,7 @@ function renderBagTab(snap) {
               </div>
               <div class="btn-row">
                 <button class="btn btn-primary btn-sm" data-cmd="equip" data-a="${it.id}">Équiper</button>
-                <button class="btn btn-sm" data-cmd="lock_item" data-a="${it.id}">${it.locked ? '🔒 Verrouillé' : '🔓 Verrouiller'}</button>
+                <button class="btn btn-sm" data-cmd="lock_item" data-a="${it.id}">${pxIcon(it.locked ? 'lock' : 'unlock', 13)}<span>${it.locked ? 'Verrouillé' : 'Verrouiller'}</span></button>
                 <button class="btn btn-danger btn-sm" data-cmd="salvage" data-a="${it.id}" ${it.locked ? 'disabled' : ''}>Recycler</button>
               </div>
             </div>`;
@@ -360,7 +366,7 @@ function renderBagTab(snap) {
   return `
     <h2 class="section-title"><span>Marché de Valbrume</span><span class="muted">Bonus vente +${Math.round(snap.stats.sell_bps / 100 - 100)}%</span></h2>
     <div class="card">
-      ${!snap.in_village ? `<div class="card-sub" style="margin-bottom:6px;color:#f5b47c">Vous devez être à Valbrume pour vendre votre butin.</div>` : ''}
+      ${!snap.in_village ? `<div class="card-sub" style="margin-bottom:6px;color:#ffb482">Vous devez être à Valbrume pour vendre votre butin.</div>` : ''}
       <div class="btn-row" style="margin-top:0">
         ${!snap.in_village ? `<button class="btn btn-ok btn-block" data-cmd="travel" data-a="0">Rentrer à Valbrume pour vendre</button>` : ''}
         <button class="btn btn-primary" style="flex:1" data-cmd="sell_all" data-flag="false" ${!snap.in_village || snap.total_loot_value === 0 ? 'disabled' : ''}>
@@ -408,7 +414,7 @@ function renderForgeTab(snap, uiState) {
           <div class="card">
             <div class="card-row">
               <div class="card-main">
-                <div class="card-title">${POTION_ICONS[p.id]} ${esc(p.name)} <span class="badge badge-gold">Stock : ${p.qty}</span></div>
+                <div class="card-title">${pxIcon(`potion_${p.id}`, 16)}<span>${esc(p.name)}</span><span class="badge badge-gold">Stock : ${p.qty}</span></div>
                 <div class="card-sub">${esc(p.desc)}</div>
               </div>
             </div>
@@ -453,7 +459,7 @@ function renderForgeTab(snap, uiState) {
     return `${subBar}
       <h2 class="section-title"><span>Renforcement & Reforge</span></h2>
       <div class="card">
-        <div class="card-sub">Les armes brillent en 3D dès +3 (cyan), +6 (braise) et +9 (or solaire) !</div>
+        <div class="card-sub">Les armes brillent d'une aura pixel dès +3 (cyan), +6 (braise) et +9 (or solaire) !</div>
       </div>
       ${listHtml}`;
   }
@@ -501,8 +507,8 @@ function renderForgeTab(snap, uiState) {
 
       <div style="margin-top:12px">
         <div class="card-sub">
-          ${!lvlOk ? `<span style="color:#f5948c">Forge Niv. ${prev.forgeReq} requise !</span>` : `Forge Niv. ${prev.forgeReq} OK`}
-          ${prev.setName ? ` • <span style="color:#e0ad48">Panoplie : ${esc(prev.setName)}</span>` : ''}
+          ${!lvlOk ? `<span style="color:#ff9c94">Forge Niv. ${prev.forgeReq} requise !</span>` : `Forge Niv. ${prev.forgeReq} OK`}
+          ${prev.setName ? ` • <span style="color:#f7c645">Panoplie : ${esc(prev.setName)}</span>` : ''}
         </div>
         <div class="req-list">${reqChipsHtml(snap, prev.gold, prev.reqs)}</div>
       </div>
@@ -519,7 +525,6 @@ function renderSpellsTab(snap) {
   const towerLvl = (snap.buildings[2] && snap.buildings[2].level) || 1;
   const html = snap.spells
     .map((sp) => {
-      const m = snap.materials[sp.learn_mat_id];
       const reqs = sp.learn_mat_qty > 0 ? [{ mat_id: sp.learn_mat_id, qty: sp.learn_mat_qty }] : [];
       const unlocked = snap.level >= sp.unlock_level && towerLvl >= sp.tower_req;
       const afford = sp.rank < sp.max_rank && unlocked && canAfford(snap, sp.learn_gold, reqs);
@@ -532,11 +537,11 @@ function renderSpellsTab(snap) {
         <div class="card">
           <div class="card-row">
             <div class="card-main">
-              <div class="card-title">${SPELL_ICONS[sp.id] || '✨'} ${esc(sp.name)} <span class="badge badge-ember">${esc(sp.tier_label)}</span>${sp.rank > 0 ? `<span class="badge badge-gold">Rg. ${sp.rank}/5</span>` : ''}</div>
+              <div class="card-title">${pxIcon(`spell_${sp.id}`, 16)}<span>${esc(sp.name)}</span><span class="badge badge-ember">${esc(sp.tier_label)}</span>${sp.rank > 0 ? `<span class="badge badge-gold">Rg. ${sp.rank}/5</span>` : ''}</div>
               <div class="card-sub">${esc(sp.desc)}</div>
               <div class="card-sub" style="margin-top:2px;color:#9bc7f0">
                 ${sp.mp_cost} PM • CD ${(sp.cooldown_ms / 1000).toFixed(1)}s • Puissance ${sp.power_pct}%
-                ${!unlocked ? ` • <span style="color:#f5948c">Niv.${sp.unlock_level} & Tour Niv.${sp.tower_req}</span>` : ''}
+                ${!unlocked ? ` • <span style="color:#ff9c94">Niv.${sp.unlock_level} & Tour Niv.${sp.tower_req}</span>` : ''}
               </div>
             </div>
             <button class="btn btn-primary btn-sm" data-cmd="learn_spell" data-a="${sp.id}" ${!afford ? 'disabled' : ''}>
@@ -552,7 +557,7 @@ function renderSpellsTab(snap) {
   return `<h2 class="section-title"><span>Grimoire des Arcanes</span><span class="muted">Tour Niv. ${towerLvl}</span></h2>${html}`;
 }
 
-function renderHeroTab(snap, uiState) {
+function renderHeroTab(snap) {
   const st = snap.stats;
   const xpPct = Math.min(100, (snap.xp / Math.max(1, snap.xp_next)) * 100);
   const questsHtml = snap.quests
@@ -579,8 +584,8 @@ function renderHeroTab(snap, uiState) {
     .map((s) => `
       <div class="card" style="padding:8px 10px">
         <div class="card-title">${esc(s.name)} <span class="badge ${s.pieces >= 2 ? 'badge-ok' : ''}">${s.pieces}/4</span></div>
-        <div class="card-sub" style="color:${s.pieces >= 2 ? '#8ce3a4' : '#b5a48a'}">(2) ${esc(s.bonus2)}</div>
-        <div class="card-sub" style="color:${s.pieces >= 4 ? '#f2c44e' : '#b5a48a'}">(4) ${esc(s.bonus4)}</div>
+        <div class="card-sub" style="color:${s.pieces >= 2 ? '#8af5a3' : '#c7b195'}">(2) ${esc(s.bonus2)}</div>
+        <div class="card-sub" style="color:${s.pieces >= 4 ? '#ffe059' : '#c7b195'}">(4) ${esc(s.bonus4)}</div>
       </div>`)
     .join('');
 
@@ -589,7 +594,7 @@ function renderHeroTab(snap, uiState) {
     .slice(0, 12)
     .map((b) => `
       <div class="stat-cell">
-        <span>${b.is_boss ? '👑 ' : ''}${esc(b.name)}</span>
+        <span style="display:inline-flex;align-items:center;gap:4px">${b.is_boss ? pxIcon('crown', 12) : ''}${esc(b.name)}</span>
         <strong>${fmt(b.kills)}${b.bonus_pct > 0 ? ` (+${b.bonus_pct}%)` : ''}</strong>
       </div>`)
     .join('');

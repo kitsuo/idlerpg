@@ -115,7 +115,7 @@ pub const BLD_TOWER: u32 = 2u32
 pub const BLD_INN: u32 = 3u32
 pub const BLD_COUNT: u64 = 4
 
-// Événements FX pour le moteur voxel WebGL2 et l'audio
+// Événements FX pour le moteur pixel art 2D et l'audio
 pub const FX_HIT: u32 = 1u32
 pub const FX_CRIT: u32 = 2u32
 pub const FX_MONSTER_HIT: u32 = 3u32

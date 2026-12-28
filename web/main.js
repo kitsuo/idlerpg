@@ -1,8 +1,9 @@
-// Boucle principale de Valbrume : charge Blood Wasm, lance le rendu 3D Voxel 60 FPS, l'audio et la sauvegarde.
+// Boucle principale de Valbrume : charge Blood Wasm, lance le rendu 2D Pixel Art 60 FPS, l'audio et la sauvegarde.
 
 import { createGameBridge } from './wasm_bridge.js';
-import { createVoxelRenderer } from './voxel_renderer.js';
+import { createPixelRenderer } from './pixel_renderer.js';
 import { createAudio } from './audio.js';
+import { pxIcon } from './pixel_icons.js';
 import { fmt, renderDrawer, renderHotbar } from './ui.js';
 
 const SAVE_KEY = 'valbrume_save_v1';
@@ -56,11 +57,11 @@ function saveToStorage() {
 function syncHud() {
   if (!snap) return;
   $('hud-lvl').textContent = `Niv. ${snap.level}`;
-  $('hud-gold').textContent = `${fmt(snap.gold)} Or`;
+  $('hud-gold').innerHTML = `${pxIcon('coin', 14)}<span>${fmt(snap.gold)} Or</span>`;
   const sh = $('hud-shards');
   if (snap.ascension_shards > 0) {
     sh.style.display = 'inline-flex';
-    sh.textContent = `${fmt(snap.ascension_shards)} ✦`;
+    sh.innerHTML = `${pxIcon('shard', 14)}<span>${fmt(snap.ascension_shards)}</span>`;
   } else {
     sh.style.display = 'none';
   }
@@ -74,12 +75,12 @@ function syncHud() {
   if (!snap.in_village && snap.monster && snap.monster.alive) {
     mw.style.display = 'block';
     mw.classList.toggle('is-boss', Boolean(snap.monster.is_boss));
-    $('monster-name').textContent = (snap.monster.is_boss ? '👑 ' : '') + snap.monster.name;
+    $('monster-name').innerHTML = (snap.monster.is_boss ? pxIcon('crown', 13) : '') + `<span>${snap.monster.name}</span>`;
     const tags = [];
-    if (snap.monster.burn) tags.push('🔥');
-    if (snap.monster.slow) tags.push('❄️');
-    if (snap.monster.stun) tags.push('💫');
-    $('monster-tags').textContent = tags.join('');
+    if (snap.monster.burn) tags.push(pxIcon('burn', 12));
+    if (snap.monster.slow) tags.push(pxIcon('slow', 12));
+    if (snap.monster.stun) tags.push(pxIcon('stun', 12));
+    $('monster-tags').innerHTML = tags.join('');
     const mpct = Math.max(0, Math.min(100, (snap.monster.hp / Math.max(1, snap.monster.max_hp)) * 100));
     $('monster-hp-fill').style.width = `${mpct}%`;
     $('monster-hp-txt').textContent = `${fmt(snap.monster.hp)} / ${fmt(snap.monster.max_hp)}`;
@@ -103,10 +104,16 @@ function syncHud() {
 
   const travelBtn = $('btn-travel-toggle');
   if (snap.in_village) {
-    travelBtn.textContent = '⚔ Aventure';
+    if (travelBtn.dataset.mode !== 'adv') {
+      travelBtn.dataset.mode = 'adv';
+      travelBtn.innerHTML = `${pxIcon('sword', 14)}<span>Aventure</span>`;
+    }
     travelBtn.classList.remove('to-village');
   } else {
-    travelBtn.textContent = '🏰 Village';
+    if (travelBtn.dataset.mode !== 'vil') {
+      travelBtn.dataset.mode = 'vil';
+      travelBtn.innerHTML = `${pxIcon('village', 14)}<span>Village</span>`;
+    }
     travelBtn.classList.add('to-village');
   }
 
@@ -285,8 +292,14 @@ function frame(nowMs) {
 
 async function boot() {
   try {
+    // Hydrate unified 16x16 pixel-art icons across nav tabs and audio button
+    document.querySelectorAll('[data-icon]').forEach((el) => {
+      el.innerHTML = pxIcon(el.dataset.icon, 18);
+    });
+    $('btn-audio').innerHTML = pxIcon('sound_on', 18);
+
     bridge = await createGameBridge('./game.wasm');
-    renderer = createVoxelRenderer($('voxel-canvas'), $('float-layer'), () => {
+    renderer = createPixelRenderer($('game-canvas'), $('float-layer'), () => {
       audio.unlock();
       if (!snap) return;
       if (snap.in_village) {
@@ -326,7 +339,7 @@ async function boot() {
     $('btn-audio').addEventListener('click', () => {
       const next = !audio.isMuted();
       audio.setMuted(next);
-      $('btn-audio').textContent = next ? '🔇' : '🔊';
+      $('btn-audio').innerHTML = pxIcon(next ? 'sound_off' : 'sound_on', 18);
       if (!next) audio.unlock();
     });
 

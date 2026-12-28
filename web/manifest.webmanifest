@@ -1,12 +1,12 @@
 {
-  "name": "Valbrume : Chroniques Voxel",
+  "name": "Valbrume : Chroniques Pixel",
   "short_name": "Valbrume",
-  "description": "Idle RPG médiéval fantasy en voxel propulsé par Blood & WebAssembly.",
+  "description": "Idle RPG médiéval fantasy en 2D pixel art propulsé par Blood & WebAssembly.",
   "start_url": "./index.html",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#161210",
-  "theme_color": "#1d1713",
+  "background_color": "#181113",
+  "theme_color": "#281b1d",
   "lang": "fr",
   "icons": [
     {

@@ -418,7 +418,7 @@ pub fn dispatch_command(mut eng: GameEngine, bytes: [u8]) -> u32 {
     if ok { 1u32 } else { 0u32 }
 }
 
-/// Écrit 48 floats décrivant l'état temps réel de la scène voxel 3D (60 FPS, zéro allocation JSON).
+/// Écrit 48 floats décrivant l'état temps réel de la scène pixel art 2D (60 FPS, zéro allocation JSON).
 pub fn pack_render_state(eng: GameEngine, mut out: [f32]) -> u32 {
     if out.len() < RENDER_FLOAT_COUNT { return 0u32 }
     let s = eng.save
