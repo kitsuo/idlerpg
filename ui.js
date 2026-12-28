@@ -1,4 +1,4 @@
-// Rendu des 5 onglets de l'interface (Monde, Sac, Forge, Sorts, Héros) et aperçu des recettes de forge.
+// Rendu des 5 onglets (Monde, Sac, Forge, Sorts, Héros) et aperçu des recettes v2.
 import { pxIcon } from './pixel_icons.js';
 
 const SLOT_NAMES = ['Arme', 'Main gauche', 'Casque', 'Armure', 'Bottes', 'Anneau'];
@@ -6,12 +6,20 @@ const WEAPON_NAMES = ['Épée', 'Hache', 'Dagues', 'Bâton', 'Marteau'];
 const TIER_NAMES = ['Bois & Cuir', 'Cuivre', 'Fer', 'Acier Runique', 'Mithril', 'Draconium'];
 const RARITY_NAMES = ['Commun', 'Peu commun', 'Rare', 'Épique', 'Légendaire'];
 const CATALYST_NAMES = ['Aucun', 'Pierre de Braise', 'Cristal de Givre', 'Cœur de Chêne', 'Plume de Vent', 'Sceau de Fortune'];
+const GEM_NAMES = ['Aucune', 'Rubis', 'Saphir', 'Émeraude', 'Topaze', 'Diamant'];
 
 export function fmt(n) {
   const num = Number(n || 0);
   if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(2)}M`;
   if (num >= 10_000) return `${(num / 1_000).toFixed(1)}k`;
   return Math.floor(num).toLocaleString('fr-FR');
+}
+
+function fmtTimer(ms) {
+  const s = Math.max(0, Math.ceil(Number(ms || 0) / 1000));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return m > 0 ? `${m}m${rem < 10 ? '0' : ''}${rem}s` : `${rem}s`;
 }
 
 function esc(s) {
@@ -80,6 +88,23 @@ function itemStatLine(it) {
   return parts.join(' • ');
 }
 
+function itemBadgesHtml(it) {
+  const parts = [];
+  if (it.score > 0) parts.push(`<span class="badge badge-gold">Score ${fmt(it.score)}</span>`);
+  if (it.masterwork) parts.push(`<span class="badge badge-mw">${pxIcon('spark_star', 10)} Chef-d'œuvre</span>`);
+  if (it.socket_gem > 0) parts.push(`<span class="badge badge-gem">${pxIcon('gem', 10)} ${GEM_NAMES[it.socket_gem] || 'Gemme'}</span>`);
+  if (it.set_id) parts.push(`<span class="badge">Panoplie</span>`);
+  return parts.join(' ');
+}
+
+function scoreDeltaHtml(it, equipped) {
+  const cur = equipped.find((e) => e.slot === it.slot && e.id > 0);
+  const diff = (it.score || 0) - (cur ? (cur.score || 0) : 0);
+  if (diff > 0) return `<span class="delta-up">▲ +${fmt(diff)}</span>`;
+  if (diff < 0) return `<span class="delta-down">▼ ${fmt(diff)}</span>`;
+  return `<span class="delta-eq">= 0</span>`;
+}
+
 function reqChipsHtml(snap, gold, reqs) {
   const gOk = snap.gold >= gold;
   let html = `<span class="req-chip ${gOk ? 'ok' : 'miss'}">${fmt(gold)} Or</span>`;
@@ -99,6 +124,15 @@ function canAfford(snap, gold, reqs) {
     if (!m || m.qty < r.qty) return false;
   }
   return true;
+}
+
+function telemetryStripHtml(snap) {
+  return `
+    <div class="telemetry-strip">
+      <div class="tel-cell"><span class="tel-label">DPS réel</span><span class="tel-val">${fmt(snap.dps || 0)}</span></div>
+      <div class="tel-cell"><span class="tel-label">Or / min</span><span class="tel-val">${fmt(snap.gold_per_min || 0)}</span></div>
+      <div class="tel-cell"><span class="tel-label">XP / min</span><span class="tel-val">${fmt(snap.xp_per_min || 0)}</span></div>
+    </div>`;
 }
 
 export function renderHotbar(container, snap, onCast, onToggleAuto) {
@@ -175,7 +209,7 @@ export function renderDrawer(container, snap, uiState, actions) {
   const tab = uiState.tab;
 
   if (tab === 'world') {
-    container.innerHTML = renderWorldTab(snap);
+    container.innerHTML = renderWorldTab(snap, uiState);
   } else if (tab === 'bag') {
     container.innerHTML = renderBagTab(snap);
   } else if (tab === 'forge') {
@@ -189,11 +223,204 @@ export function renderDrawer(container, snap, uiState, actions) {
   bindDrawerEvents(container, uiState, actions);
 }
 
-function renderWorldTab(snap) {
+function renderWorldTab(snap, uiState) {
+  const sub = uiState.worldSub || 'zones';
+  const subBar = `
+    <div class="subtabs">
+      <button class="subtab ${sub === 'zones' ? 'active' : ''}" data-world-sub="zones" type="button">Zones</button>
+      <button class="subtab ${sub === 'village' ? 'active' : ''}" data-world-sub="village" type="button">Village</button>
+      <button class="subtab ${sub === 'pets' ? 'active' : ''}" data-world-sub="pets" type="button">Familiers</button>
+      <button class="subtab ${sub === 'ascend' ? 'active' : ''}" data-world-sub="ascend" type="button">Ascension</button>
+    </div>`;
+
+  if (sub === 'village') {
+    const bldHtml = snap.buildings
+      .map((b) => {
+        const afford = b.level < b.max_level && canAfford(snap, b.upgrade_gold, b.upgrade_reqs);
+        return `
+          <div class="card">
+            <div class="card-row">
+              <div class="card-main">
+                <div class="card-title">${esc(b.name)} <span class="badge badge-gold">Niv. ${b.level}</span></div>
+                <div class="card-sub">${esc(b.desc)}</div>
+                <div class="card-sub" style="color:#8cd9a1;margin-top:2px">${esc(b.bonus_label)}</div>
+              </div>
+              <button class="btn btn-primary btn-sm" data-cmd="upgrade_building" data-a="${b.id}" ${!afford ? 'disabled' : ''}>
+                ${b.level >= b.max_level ? 'Max' : 'Améliorer'}
+              </button>
+            </div>
+            ${b.level < b.max_level ? `<div class="req-list">${reqChipsHtml(snap, b.upgrade_gold, b.upgrade_reqs)}</div>` : ''}
+          </div>`;
+      })
+      .join('');
+
+    const feastActive = (snap.feast_rem_ms || 0) > 0;
+    const feastCost = snap.feast_cost_gold || 60;
+    const shopOffers = snap.shop_offers || [];
+    const shopFee = 40 + ((snap.zones || []).filter((z) => z.unlocked && z.id > 0).length * 45);
+    const shopHtml = shopOffers
+      .map((o, idx) => `
+        <div class="card" style="padding:8px 10px;margin-bottom:4px">
+          <div class="card-row">
+            <div class="card-main">
+              <div class="card-title">${pxIcon(o.kind === 2 ? 'gem' : (o.kind === 1 ? 'potion_2' : 'merchant'), 14)}<span>${esc(o.label)}</span></div>
+              <div class="card-sub">${fmt(o.price_gold)} Or</div>
+            </div>
+            <button class="btn btn-primary btn-sm" data-cmd="buy_shop" data-a="${idx}" ${!snap.in_village || o.sold || snap.gold < o.price_gold ? 'disabled' : ''}>
+              ${o.sold ? 'Vendu' : 'Acheter'}
+            </button>
+          </div>
+        </div>`)
+      .join('');
+
+    return `${subBar}
+      <h2 class="section-title">
+        <span>${pxIcon('feast', 15)} Banquet de l'Auberge</span>
+        ${feastActive ? `<span class="badge badge-ok">${fmtTimer(snap.feast_rem_ms)}</span>` : ''}
+      </h2>
+      <div class="card">
+        <div class="card-row">
+          <div class="card-main">
+            <div class="card-sub">+20% XP, +15% PV max et +15% Or pendant 5 min de combat. Soigne PV/PM à 100%.</div>
+          </div>
+          <button class="btn btn-ok btn-sm" data-cmd="buy_feast" ${!snap.in_village || snap.gold < feastCost ? 'disabled' : ''}>
+            ${fmt(feastCost)} Or
+          </button>
+        </div>
+      </div>
+
+      <h2 class="section-title">
+        <span>${pxIcon('merchant', 15)} Marchand Itinérant</span>
+        <span class="muted">${fmtTimer(snap.shop_timer_ms)}</span>
+      </h2>
+      <div class="card">
+        ${!snap.in_village ? '<div class="card-sub" style="color:#ffb482;margin-bottom:6px">Rentrez à Valbrume pour commercer.</div>' : ''}
+        <div class="shop-grid">${shopHtml}</div>
+        <div class="btn-row">
+          <button class="btn btn-sm btn-block" data-cmd="refresh_shop" ${!snap.in_village || snap.gold < shopFee ? 'disabled' : ''}>
+            Renouveler l'étal (${fmt(shopFee)} Or)
+          </button>
+        </div>
+      </div>
+
+      <h2 class="section-title"><span>Bâtiments du village</span></h2>
+      ${bldHtml}`;
+  }
+
+  if (sub === 'pets') {
+    const petsHtml = snap.pets
+      .map((p) => {
+        const m = snap.materials[p.unlock_mat_id];
+        const afford = !p.unlocked && snap.gold >= p.unlock_gold && (m ? m.qty >= p.unlock_mat_qty : false);
+        const pct = Math.min(100, ((p.xp || 0) / Math.max(1, p.xp_next || 1)) * 100);
+        return `
+          <div class="card">
+            <div class="card-row">
+              <div class="card-main">
+                <div class="card-title">${esc(p.name)} ${p.unlocked ? `<span class="badge badge-gold">Niv. ${p.level || 1}</span>` : ''} ${p.active ? '<span class="badge badge-ok">Actif</span>' : ''}</div>
+                <div class="card-sub">${esc(p.desc)}</div>
+                ${p.unlocked ? `<div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div><div class="card-sub" style="margin-top:2px">XP ${fmt(p.xp || 0)}/${fmt(p.xp_next || 1)} (+${((p.level || 1) - 1) * 6}% puissance)</div>` : ''}
+              </div>
+              <button class="btn ${p.active ? 'btn-ok' : p.unlocked ? 'btn-primary' : 'btn-ember'} btn-sm" data-cmd="select_pet" data-a="${p.id}" ${!p.unlocked && !afford ? 'disabled' : ''}>
+                ${p.active ? 'Actif' : p.unlocked ? 'Choisir' : 'Adopter'}
+              </button>
+            </div>
+            ${!p.unlocked ? `<div class="req-list">${reqChipsHtml(snap, p.unlock_gold, [{ mat_id: p.unlock_mat_id, qty: p.unlock_mat_qty }])}</div>` : ''}
+          </div>`;
+      })
+      .join('');
+
+    const unlockedZones = snap.zones.filter((z) => z.id > 0 && z.unlocked);
+    const expZone = Math.min(uiState.expZone || 1, unlockedZones.length || 1);
+    const exps = snap.expeditions || [];
+    const expHtml = exps
+      .map((ex, idx) => {
+        if (ex.active) {
+          const pct = ex.ready ? 100 : Math.min(100, ((ex.total_ms - ex.rem_ms) / Math.max(1, ex.total_ms)) * 100);
+          const zName = (snap.zones[ex.zone_id] && snap.zones[ex.zone_id].name) || 'Zone';
+          return `
+            <div class="card">
+              <div class="card-row">
+                <div class="card-main">
+                  <div class="card-title">${pxIcon('expedition', 14)} Expédition #${idx + 1} — ${esc(zName)}</div>
+                  <div class="card-sub">${ex.ready ? 'De retour avec son butin !' : `Retour dans ${fmtTimer(ex.rem_ms)}`}</div>
+                  <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+                </div>
+                <button class="btn ${ex.ready ? 'btn-ok' : ''} btn-sm" data-cmd="claim_expedition" data-a="${idx}" ${!ex.ready ? 'disabled' : ''}>
+                  ${ex.ready ? 'Réclamer' : 'En route'}
+                </button>
+              </div>
+            </div>`;
+        }
+        return `
+          <div class="card">
+            <div class="card-title">${pxIcon('expedition', 14)} Expédition #${idx + 1} (Libre)</div>
+            <div class="card-sub">Envoie une escouade récolter Or, XP, ressources et XP familier.</div>
+            <div class="btn-row">
+              <button class="btn btn-primary btn-sm" data-cmd="start_expedition" data-a="${idx}" data-b="${expZone}" data-flag="false">2 min</button>
+              <button class="btn btn-ember btn-sm" data-cmd="start_expedition" data-a="${idx}" data-b="${expZone}" data-flag="true">5 min (×3)</button>
+            </div>
+          </div>`;
+      })
+      .join('');
+
+    return `${subBar}
+      <h2 class="section-title"><span>Familiers compagnons</span></h2>
+      ${petsHtml}
+
+      <h2 class="section-title"><span>Expéditions passives</span></h2>
+      <div class="card" style="padding:8px 10px">
+        <div class="card-sub" style="margin-bottom:5px">Zone cible des nouvelles expéditions :</div>
+        <div class="grid-3">
+          ${unlockedZones.map((z) => `<button class="pick-btn ${expZone === z.id ? 'active' : ''}" data-exp-zone="${z.id}" type="button">${esc(z.name.split(' ')[0])}</button>`).join('')}
+        </div>
+      </div>
+      ${expHtml}`;
+  }
+
+  if (sub === 'ascend') {
+    const relicsHtml = (snap.relics || [])
+      .map((rl) => {
+        const afford = rl.rank < rl.max_rank && snap.ascension_shards >= rl.cost_shards;
+        return `
+          <div class="card">
+            <div class="card-row">
+              <div class="card-main">
+                <div class="card-title">${pxIcon('shard', 14)} ${esc(rl.name)} <span class="badge badge-gold">Rg. ${rl.rank}/${rl.max_rank}</span></div>
+                <div class="card-sub">${esc(rl.desc)}</div>
+              </div>
+              <button class="btn btn-primary btn-sm" data-cmd="buy_relic" data-a="${rl.id}" ${!afford ? 'disabled' : ''}>
+                ${rl.rank >= rl.max_rank ? 'Max' : `${rl.cost_shards} Éclat(s)`}
+              </button>
+            </div>
+          </div>`;
+      })
+      .join('');
+
+    return `${subBar}
+      <h2 class="section-title"><span>Autel d'Ascension</span><span class="muted">Ascensions : ${snap.ascension_count}</span></h2>
+      <div class="card">
+        <div class="card-sub">
+          Éclats disponibles : <strong style="color:#7ce4ff">${snap.ascension_shards}</strong> • Totaux gagnés : <strong style="color:#ffe059">${snap.lifetime_shards || snap.ascension_shards}</strong><br>
+          Bonus permanent (sur le total) : +${(snap.lifetime_shards || snap.ascension_shards) * 15}% stats, +${(snap.lifetime_shards || snap.ascension_shards) * 20}% Or/Butin.<br>
+          Débloque dès le Niv. 25 ou après le Boss des Mines.
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary btn-block" data-cmd="ascend" ${!snap.can_ascend ? 'disabled' : ''}>
+            ${snap.can_ascend ? `${pxIcon('shard', 14)}<span>Ascension (+${snap.ascension_gain} Éclats)</span>` : 'Ascension verrouillée'}
+          </button>
+        </div>
+      </div>
+
+      <h2 class="section-title"><span>Reliques d'Éternité</span></h2>
+      ${relicsHtml}`;
+  }
+
+  // Sous-onglet Zones (défaut)
   const zonesHtml = snap.zones
     .filter((z) => z.id > 0)
     .map((z) => {
-      const active = !snap.in_village && snap.zone_id === z.id;
+      const active = !snap.in_village && !snap.in_rift && snap.zone_id === z.id;
       const badge = z.boss_cleared
         ? '<span class="badge badge-ok">Boss vaincu</span>'
         : z.unlocked
@@ -215,53 +442,20 @@ function renderWorldTab(snap) {
     })
     .join('');
 
-  const bldHtml = snap.buildings
-    .map((b) => {
-      const afford = b.level < b.max_level && canAfford(snap, b.upgrade_gold, b.upgrade_reqs);
-      return `
-        <div class="card">
-          <div class="card-row">
-            <div class="card-main">
-              <div class="card-title">${esc(b.name)} <span class="badge badge-gold">Niv. ${b.level}</span></div>
-              <div class="card-sub">${esc(b.desc)}</div>
-              <div class="card-sub" style="color:#8cd9a1;margin-top:2px">${esc(b.bonus_label)}</div>
-            </div>
-            <button class="btn btn-primary btn-sm" data-cmd="upgrade_building" data-a="${b.id}" ${!afford ? 'disabled' : ''}>
-              ${b.level >= b.max_level ? 'Max' : 'Améliorer'}
-            </button>
-          </div>
-          ${b.level < b.max_level ? `<div class="req-list">${reqChipsHtml(snap, b.upgrade_gold, b.upgrade_reqs)}</div>` : ''}
-        </div>`;
-    })
-    .join('');
-
-  const petsHtml = snap.pets
-    .map((p) => {
-      const m = snap.materials[p.unlock_mat_id];
-      const afford = !p.unlocked && snap.gold >= p.unlock_gold && (m ? m.qty >= p.unlock_mat_qty : false);
-      return `
-        <div class="card">
-          <div class="card-row">
-            <div class="card-main">
-              <div class="card-title">${esc(p.name)} ${p.active ? '<span class="badge badge-ok">Actif</span>' : ''}</div>
-              <div class="card-sub">${esc(p.desc)}</div>
-            </div>
-            <button class="btn ${p.active ? 'btn-ok' : p.unlocked ? 'btn-primary' : 'btn-ember'} btn-sm" data-cmd="select_pet" data-a="${p.id}" ${!p.unlocked && !afford ? 'disabled' : ''}>
-              ${p.active ? 'Actif' : p.unlocked ? 'Choisir' : 'Adopter'}
-            </button>
-          </div>
-          ${!p.unlocked ? `<div class="req-list">${reqChipsHtml(snap, p.unlock_gold, [{ mat_id: p.unlock_mat_id, qty: p.unlock_mat_qty }])}</div>` : ''}
-        </div>`;
-    })
-    .join('');
-
-  return `
+  const nextRiftFloor = (snap.max_rift_floor || 0) + 1;
+  return `${subBar}
+    ${telemetryStripHtml(snap)}
     <h2 class="section-title">
       <span>Village de Valbrume</span>
       <button class="btn btn-sm ${snap.in_village ? 'btn-ok' : 'btn-primary'}" data-cmd="travel" data-a="0">
         ${snap.in_village ? 'Au village' : 'Rentrer'}
       </button>
     </h2>
+    <div class="stance-row">
+      <button class="stance-btn ${snap.stance === 0 ? 'active' : ''}" data-cmd="set_stance" data-a="0" type="button">Équilibrée</button>
+      <button class="stance-btn ${snap.stance === 1 ? 'active' : ''}" data-cmd="set_stance" data-a="1" type="button">${pxIcon('stance_atk', 13)} Offensive</button>
+      <button class="stance-btn ${snap.stance === 2 ? 'active' : ''}" data-cmd="set_stance" data-a="2" type="button">${pxIcon('stance_def', 13)} Défensive</button>
+    </div>
     <div class="toggle-grid">
       <button class="toggle-pill ${snap.auto_boss ? 'on' : ''}" data-cmd="toggle_auto_boss" type="button">
         <span>Auto-Boss (v.10)</span><span>${snap.auto_boss ? 'ON' : 'OFF'}</span>
@@ -275,30 +469,29 @@ function renderWorldTab(snap) {
       <button class="toggle-pill ${snap.auto_sell_common ? 'on' : ''}" data-cmd="toggle_auto_sell" type="button">
         <span>Vente auto T0</span><span>${snap.auto_sell_common ? 'ON' : 'OFF'}</span>
       </button>
+      <button class="toggle-pill ${snap.auto_salvage ? 'on' : ''}" style="grid-column:1/-1" data-cmd="toggle_auto_salvage" type="button">
+        <span>Auto-recyclage (≤ porté)</span><span>${snap.auto_salvage ? 'ON' : 'OFF'}</span>
+      </button>
+    </div>
+
+    <h2 class="section-title"><span>${pxIcon('rift', 15)} Faille des Anciens</span><span class="badge badge-rift">Record : Ét. ${snap.max_rift_floor || 0}</span></h2>
+    <div class="card rift-card">
+      <div class="card-row">
+        <div class="card-main">
+          <div class="card-sub" style="color:#f2d6ff">
+            Donjon infini • Boss chronométré (45s) tous les 5 étages.<br>
+            ${snap.rift_unlocked ? `Prêt à grimper jusqu'à l'étage ${nextRiftFloor} !` : 'Vainquez le Boss de la Forêt pour ouvrir la Faille.'}
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <button class="btn btn-primary btn-sm" data-cmd="enter_rift" data-a="${nextRiftFloor}" ${!snap.rift_unlocked ? 'disabled' : ''}>Étage ${nextRiftFloor}</button>
+          ${snap.max_rift_floor >= 1 ? `<button class="btn btn-sm" data-cmd="enter_rift" data-a="1">Étage 1</button>` : ''}
+        </div>
+      </div>
     </div>
 
     <h2 class="section-title"><span>Zones d'aventure</span><span class="muted">Vague ${snap.wave}/10</span></h2>
-    ${zonesHtml}
-
-    <h2 class="section-title"><span>Bâtiments du village</span></h2>
-    ${bldHtml}
-
-    <h2 class="section-title"><span>Familiers compagnons</span></h2>
-    ${petsHtml}
-
-    <h2 class="section-title"><span>Autel d'Ascension</span></h2>
-    <div class="card">
-      <div class="card-sub">
-        Éclats actuels : <strong style="color:#7ce4ff;display:inline-flex;align-items:center;gap:3px">${snap.ascension_shards} ${pxIcon('shard', 12)}</strong>
-        (+${snap.ascension_shards * 15}% stats, +${snap.ascension_shards * 20}% Or/Butin).<br>
-        Accessible dès le Niv. 25 ou après le Boss des Mines.
-      </div>
-      <div class="btn-row">
-        <button class="btn btn-primary btn-block" data-cmd="ascend" ${!snap.can_ascend ? 'disabled' : ''}>
-          ${snap.can_ascend ? `${pxIcon('shard', 14)}<span>Ascension (+${snap.ascension_gain})</span>` : 'Ascension verrouillée'}
-        </button>
-      </div>
-    </div>`;
+    ${zonesHtml}`;
 }
 
 function renderBagTab(snap) {
@@ -313,6 +506,7 @@ function renderBagTab(snap) {
           <div class="card-row">
             <div class="card-main">
               <div class="card-title rar-${it.rarity}">${esc(it.name)}${it.enhance_level > 0 ? ` +${it.enhance_level}` : ''}</div>
+              <div class="card-sub" style="margin-bottom:2px">${itemBadgesHtml(it)}</div>
               <div class="card-sub">${SLOT_NAMES[it.slot]} • ${esc(itemStatLine(it))}</div>
             </div>
             <button class="btn btn-sm" data-cmd="unequip" data-a="${it.slot}">Retirer</button>
@@ -324,34 +518,35 @@ function renderBagTab(snap) {
   const bagItems = snap.inventory.filter((it) => !eqIds.has(it.id));
   const bagHtml = bagItems.length
     ? bagItems
-        .map((it) => {
-          return `
-            <div class="card">
-              <div class="card-row">
-                <div class="card-main">
-                  <div class="card-title rar-${it.rarity}">${esc(it.name)}${it.enhance_level > 0 ? ` +${it.enhance_level}` : ''}</div>
-                  <div class="card-sub">${SLOT_NAMES[it.slot]} • ${RARITY_NAMES[it.rarity]}${it.set_id ? ' • Panoplie' : ''}</div>
-                  <div class="card-sub" style="color:#ddd0bb">${esc(itemStatLine(it))}</div>
-                </div>
+        .map((it) => `
+          <div class="card">
+            <div class="card-row">
+              <div class="card-main">
+                <div class="card-title rar-${it.rarity}">${esc(it.name)}${it.enhance_level > 0 ? ` +${it.enhance_level}` : ''} ${scoreDeltaHtml(it, snap.equipped)}</div>
+                <div class="card-sub" style="margin-bottom:2px">${itemBadgesHtml(it)}</div>
+                <div class="card-sub">${SLOT_NAMES[it.slot]} • ${RARITY_NAMES[it.rarity]}</div>
+                <div class="card-sub" style="color:#ddd0bb">${esc(itemStatLine(it))}</div>
               </div>
-              <div class="btn-row">
-                <button class="btn btn-primary btn-sm" data-cmd="equip" data-a="${it.id}">Équiper</button>
-                <button class="btn btn-sm" data-cmd="lock_item" data-a="${it.id}">${pxIcon(it.locked ? 'lock' : 'unlock', 13)}<span>${it.locked ? 'Verrouillé' : 'Verrouiller'}</span></button>
-                <button class="btn btn-danger btn-sm" data-cmd="salvage" data-a="${it.id}" ${it.locked ? 'disabled' : ''}>Recycler</button>
-              </div>
-            </div>`;
-        })
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary btn-sm" data-cmd="equip" data-a="${it.id}">Équiper</button>
+              <button class="btn btn-sm" data-cmd="lock_item" data-a="${it.id}">${pxIcon(it.locked ? 'lock' : 'unlock', 13)}<span>${it.locked ? 'Verrouillé' : 'Verrouiller'}</span></button>
+              <button class="btn btn-danger btn-sm" data-cmd="salvage" data-a="${it.id}" ${it.locked ? 'disabled' : ''}>Recycler</button>
+            </div>
+          </div>`)
         .join('')
     : '<div class="muted" style="margin-bottom:8px">Aucun équipement en réserve. Forgez-en à Valbrume !</div>';
 
+  const hotMatA = snap.materials[snap.market_hot_a];
+  const hotMatB = snap.materials[snap.market_hot_b];
   const ownedMats = snap.materials.filter((m) => m.qty > 0);
   const matsHtml = ownedMats.length
     ? ownedMats
         .map((m) => `
-          <div class="card" style="padding:8px 10px">
+          <div class="card ${m.hot ? 'card-hot' : ''}" style="padding:8px 10px">
             <div class="card-row">
               <div class="card-main">
-                <div class="card-title">${esc(m.name)} <span class="badge badge-gold">×${fmt(m.qty)}</span></div>
+                <div class="card-title">${esc(m.name)} <span class="badge badge-gold">×${fmt(m.qty)}</span> ${m.hot ? '<span class="badge badge-hot">+50% !</span>' : ''}</div>
                 <div class="card-sub">${esc(m.category)} • ${fmt(m.sell_price)} Or/u • ${esc(m.zone_hint)}</div>
               </div>
               <div style="display:flex;gap:4px">
@@ -365,7 +560,11 @@ function renderBagTab(snap) {
 
   return `
     <h2 class="section-title"><span>Marché de Valbrume</span><span class="muted">Bonus vente +${Math.round(snap.stats.sell_bps / 100 - 100)}%</span></h2>
-    <div class="card">
+    <div class="card card-hot">
+      <div class="card-sub" style="color:#ffd885;margin-bottom:4px">
+        <strong>Demande forte (+50%)</strong> (${fmtTimer(snap.market_timer_ms)}) :
+        ${hotMatA ? esc(hotMatA.name) : ''} • ${hotMatB ? esc(hotMatB.name) : ''}
+      </div>
       ${!snap.in_village ? `<div class="card-sub" style="margin-bottom:6px;color:#ffb482">Vous devez être à Valbrume pour vendre votre butin.</div>` : ''}
       <div class="btn-row" style="margin-top:0">
         ${!snap.in_village ? `<button class="btn btn-ok btn-block" data-cmd="travel" data-a="0">Rentrer à Valbrume pour vendre</button>` : ''}
@@ -384,7 +583,13 @@ function renderBagTab(snap) {
     <h2 class="section-title"><span>Équipement porté</span></h2>
     ${equippedHtml}
 
-    <h2 class="section-title"><span>Sac d'équipement (${snap.inventory.length}/48)</span></h2>
+    <h2 class="section-title">
+      <span>Sac (${snap.inventory.length}/48)</span>
+      <span style="display:flex;gap:4px">
+        <button class="btn btn-primary btn-sm" data-cmd="equip_best" type="button">Meilleur</button>
+        <button class="btn btn-danger btn-sm" data-cmd="salvage_all" type="button" ${bagItems.filter((x) => !x.locked).length === 0 ? 'disabled' : ''}>Tout recycler</button>
+      </span>
+    </h2>
     ${bagHtml}`;
 }
 
@@ -401,7 +606,7 @@ function renderForgeTab(snap, uiState) {
     return `${subBar}
       <div class="card">
         <div class="card-title">Forge fermée hors du village</div>
-        <div class="card-sub">Rentrez à Valbrume pour forger, renforcer vos armes ou brasser des potions.</div>
+        <div class="card-sub">Rentrez à Valbrume pour forger, sertir vos gemmes, renforcer ou brasser des potions.</div>
         <div class="btn-row"><button class="btn btn-ok btn-block" data-cmd="travel" data-a="0">Retourner à Valbrume</button></div>
       </div>`;
   }
@@ -426,10 +631,34 @@ function renderForgeTab(snap, uiState) {
           </div>`;
       })
       .join('');
-    return `${subBar}<h2 class="section-title"><span>Chaudron d'Alchimie</span></h2>${potHtml}`;
+
+    const transHtml = (snap.transmutes || [])
+      .map((tr) => {
+        const fMat = snap.materials[tr.from_mat];
+        const tMat = snap.materials[tr.to_mat];
+        const afford = canAfford(snap, tr.gold, [{ mat_id: tr.from_mat, qty: tr.from_qty }]);
+        return `
+          <div class="card" style="padding:8px 10px">
+            <div class="card-row">
+              <div class="card-main">
+                <div class="card-title">${tr.from_qty}× ${esc(fMat ? fMat.name : '')} → ${tr.to_qty}× ${esc(tMat ? tMat.name : '')}</div>
+                <div class="req-list">${reqChipsHtml(snap, tr.gold, [{ mat_id: tr.from_mat, qty: tr.from_qty }])}</div>
+              </div>
+              <button class="btn btn-ember btn-sm" data-cmd="transmute" data-a="${tr.id}" ${!afford ? 'disabled' : ''}>Transmuter</button>
+            </div>
+          </div>`;
+      })
+      .join('');
+
+    return `${subBar}
+      <h2 class="section-title"><span>Chaudron d'Alchimie</span></h2>
+      ${potHtml}
+      <h2 class="section-title"><span>Transmutation de matériaux</span></h2>
+      ${transHtml}`;
   }
 
   if (sub === 'enhance') {
+    const gems = snap.gems || [];
     const listHtml = snap.inventory.length
       ? snap.inventory
           .map((it) => {
@@ -439,9 +668,16 @@ function renderForgeTab(snap, uiState) {
             const refGold = 50 + it.tier * 80;
             const refEss = 2 + it.tier;
             const canRef = canAfford(snap, refGold, [{ mat_id: 8, qty: refEss }]);
+            const gemBtns = gems
+              .map((g) => {
+                const ok = canAfford(snap, g.gold, g.reqs);
+                const cur = it.socket_gem === g.id;
+                return `<button class="btn btn-sm ${cur ? 'btn-ok' : ''}" data-cmd="socket_gem" data-a="${it.id}" data-b="${g.id}" ${!ok ? 'disabled' : ''} title="${esc(g.desc)} (${g.gold} Or)">${pxIcon('gem', 11)} ${esc(GEM_NAMES[g.id] || g.name)}</button>`;
+              })
+              .join('');
             return `
               <div class="card">
-                <div class="card-title rar-${it.rarity}">${esc(it.name)} <span class="badge badge-gold">+${it.enhance_level}/10</span></div>
+                <div class="card-title rar-${it.rarity}">${esc(it.name)} <span class="badge badge-gold">+${it.enhance_level}/10</span> ${it.masterwork ? `<span class="badge badge-mw">${pxIcon('spark_star', 10)} Chef-d'œuvre</span>` : ''}</div>
                 <div class="card-sub">${SLOT_NAMES[it.slot]} • ${esc(itemStatLine(it))}</div>
                 <div class="req-list">${reqChipsHtml(snap, enhGold, [{ mat_id: 8, qty: enhEss }])}</div>
                 <div class="btn-row">
@@ -452,26 +688,33 @@ function renderForgeTab(snap, uiState) {
                     Reforger (${refGold} Or, ${refEss} Ess.)
                   </button>
                 </div>
+                <div class="card-sub" style="margin-top:6px">Sertir une gemme (${it.socket_gem > 0 ? `Actuelle : ${GEM_NAMES[it.socket_gem]}` : 'Libre'}) :</div>
+                <div class="gem-row">${gemBtns}</div>
               </div>`;
           })
           .join('')
       : '<div class="muted">Forgez d\'abord un équipement.</div>';
     return `${subBar}
-      <h2 class="section-title"><span>Renforcement & Reforge</span></h2>
+      <h2 class="section-title"><span>Renforcement, Reforge & Gemmes</span></h2>
       <div class="card">
-        <div class="card-sub">Les armes brillent d'une aura pixel dès +3 (cyan), +6 (braise) et +9 (or solaire) !</div>
+        <div class="card-sub">Les armes brillent d'une aura pixel dès +3 (cyan), +6 (braise) et +9 (or solaire). Sertir une gemme remplace l'ancienne.</div>
       </div>
       ${listHtml}`;
   }
 
   // Sous-onglet Forger
   const prev = computeCraftPreview(uiState.craftSlot, uiState.craftWeapon, uiState.craftTier, uiState.craftCat);
+  const tGenius = (snap.talents && snap.talents[8] && snap.talents[8].rank) || 0;
+  const costMult = Math.max(5000, 10000 - tGenius * 500);
+  prev.gold = Math.floor((prev.gold * costMult) / 10000);
   const forgeLvl = (snap.buildings[0] && snap.buildings[0].level) || 1;
   const lvlOk = forgeLvl >= prev.forgeReq;
   const afford = lvlOk && canAfford(snap, prev.gold, prev.reqs);
+  const pity = snap.forge_pity || 0;
+  const pityPct = Math.min(100, (pity / 10) * 100);
   const lastBanner = snap.last_crafted
     ? `<div class="card crafted-banner">
-        <div class="card-sub">Dernière création</div>
+        <div class="card-sub">Dernière création ${snap.last_crafted.masterwork ? `<span class="badge badge-mw">${pxIcon('spark_star', 10)} Chef-d'œuvre !</span>` : ''}</div>
         <div class="card-title rar-${snap.last_crafted.rarity}">${esc(snap.last_crafted.name)} (${RARITY_NAMES[snap.last_crafted.rarity]})</div>
         <div class="card-sub" style="color:#f0e3cd">${esc(itemStatLine(snap.last_crafted))}</div>
       </div>`
@@ -483,6 +726,13 @@ function renderForgeTab(snap, uiState) {
       <span>Atelier de Forge</span>
       <span class="muted">Forge Niv. ${forgeLvl} • Maîtrise ${snap.forge_level}</span>
     </h2>
+    <div class="card" style="padding:8px 10px">
+      <div class="card-sub" style="display:flex;justify-content:space-between">
+        <span>Garantie Épique / Légendaire</span>
+        <strong style="color:${pity >= 10 ? '#ffe059' : '#f0d8a8'}">${pity >= 10 ? 'PRÊT !' : `${pity}/10`}</strong>
+      </div>
+      <div class="progress-track pity-bar-wrap"><div class="progress-fill" style="width:${pityPct}%;background:${pity >= 10 ? '#ffaa2b' : '#cf5cff'}"></div></div>
+    </div>
     <div class="card">
       <div class="card-sub" style="margin-bottom:5px">Type d'équipement</div>
       <div class="grid-3">
@@ -523,6 +773,15 @@ function renderForgeTab(snap, uiState) {
 
 function renderSpellsTab(snap) {
   const towerLvl = (snap.buildings[2] && snap.buildings[2].level) || 1;
+  const synergyCard = `
+    <div class="card synergy-box">
+      <div class="card-title">${pxIcon('bolt', 14)} Synergies élémentaires</div>
+      <div class="card-sub" style="color:#e6d6ff">
+        • <strong>Choc Thermique</strong> : Givre → Feu/Météores (+45% dégâts, -35% DEF 5s)<br>
+        • <strong>Surcharge</strong> : Brûlure → Éclairs (+40% dégâts, Étourdit 1.5s)<br>
+        • <strong>Brise-Glace</strong> : Givre → Tempête / Tap Crit (+30% dégâts)
+      </div>
+    </div>`;
   const html = snap.spells
     .map((sp) => {
       const reqs = sp.learn_mat_qty > 0 ? [{ mat_id: sp.learn_mat_id, qty: sp.learn_mat_qty }] : [];
@@ -554,52 +813,153 @@ function renderSpellsTab(snap) {
     })
     .join('');
 
-  return `<h2 class="section-title"><span>Grimoire des Arcanes</span><span class="muted">Tour Niv. ${towerLvl}</span></h2>${html}`;
+  return `<h2 class="section-title"><span>Grimoire des Arcanes</span><span class="muted">Tour Niv. ${towerLvl}</span></h2>${synergyCard}${html}`;
 }
 
-function renderHeroTab(snap) {
+function renderHeroTab(snap, uiState) {
+  const sub = uiState.heroSub || 'talents';
+  const subBar = `
+    <div class="subtabs">
+      <button class="subtab ${sub === 'talents' ? 'active' : ''}" data-hero-sub="talents" type="button">Talents</button>
+      <button class="subtab ${sub === 'quests' ? 'active' : ''}" data-hero-sub="quests" type="button">Quêtes</button>
+      <button class="subtab ${sub === 'codex' ? 'active' : ''}" data-hero-sub="codex" type="button">Codex</button>
+    </div>`;
+
   const st = snap.stats;
   const xpPct = Math.min(100, (snap.xp / Math.max(1, snap.xp_next)) * 100);
-  const questsHtml = snap.quests
-    .map((q) => {
-      const done = q.progress >= q.goal && !q.claimed;
-      const pct = Math.min(100, (q.progress / Math.max(1, q.goal)) * 100);
+
+  if (sub === 'quests') {
+    const questsHtml = snap.quests
+      .map((q) => {
+        const done = q.progress >= q.goal && !q.claimed;
+        const pct = Math.min(100, (q.progress / Math.max(1, q.goal)) * 100);
+        return `
+          <div class="card">
+            <div class="card-row">
+              <div class="card-main">
+                <div class="card-title">${esc(q.title)}</div>
+                <div class="card-sub">${q.progress} / ${q.goal} • +${fmt(q.reward_gold)} Or, +${fmt(q.reward_xp)} XP</div>
+                <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+              </div>
+              <button class="btn ${done ? 'btn-ok' : ''} btn-sm" data-cmd="claim_quest" data-a="${q.id}" ${!done ? 'disabled' : ''}>
+                ${done ? 'Réclamer' : 'En cours'}
+              </button>
+            </div>
+          </div>`;
+      })
+      .join('');
+
+    const achList = snap.achievements || [];
+    const achCount = achList.filter((a) => a.unlocked).length;
+    const achHtml = achList
+      .map((a) => {
+        const pct = Math.min(100, (a.progress / Math.max(1, a.goal)) * 100);
+        return `
+          <div class="card ${a.unlocked ? 'ach-unlocked' : ''}" style="padding:8px 10px">
+            <div class="card-title">${pxIcon('trophy', 13)} ${esc(a.name)} ${a.unlocked ? '<span class="badge badge-ok">+4%</span>' : `<span class="badge">${fmt(Math.min(a.progress, a.goal))}/${fmt(a.goal)}</span>`}</div>
+            <div class="card-sub">${esc(a.desc)}</div>
+            ${!a.unlocked ? `<div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>` : ''}
+          </div>`;
+      })
+      .join('');
+
+    return `${subBar}
+      <h2 class="section-title"><span>Contrats & Quêtes</span></h2>
+      ${questsHtml}
+      <h2 class="section-title"><span>Hauts faits (${achCount}/${achList.length})</span><span class="badge badge-gold">Bonus +${st.ach_bonus_pct || 0}%</span></h2>
+      ${achHtml}`;
+  }
+
+  if (sub === 'codex') {
+    const setsHtml = snap.sets
+      .map((s) => `
+        <div class="card" style="padding:8px 10px">
+          <div class="card-title">${esc(s.name)} <span class="badge ${s.pieces >= 2 ? 'badge-ok' : ''}">${s.pieces}/4</span></div>
+          <div class="card-sub" style="color:${s.pieces >= 2 ? '#8af5a3' : '#c7b195'}">(2) ${esc(s.bonus2)}</div>
+          <div class="card-sub" style="color:${s.pieces >= 4 ? '#ffe059' : '#c7b195'}">(4) ${esc(s.bonus4)}</div>
+        </div>`)
+      .join('');
+
+    const bestiaryHtml = snap.bestiary
+      .filter((b) => b.kills > 0 || b.is_boss)
+      .slice(0, 14)
+      .map((b) => `
+        <div class="stat-cell">
+          <span style="display:inline-flex;align-items:center;gap:4px">${b.is_boss ? pxIcon('crown', 12) : ''}${esc(b.name)}</span>
+          <strong>${fmt(b.kills)}${b.bonus_pct > 0 ? ` (+${b.bonus_pct}%)` : ''}</strong>
+        </div>`)
+      .join('');
+
+    return `${subBar}
+      <h2 class="section-title"><span>Chroniques & Stats</span></h2>
+      <div class="card">
+        <div class="stat-grid">
+          <div class="stat-cell"><span>Monstres vaincus</span><strong>${fmt(snap.total_kills)}</strong></div>
+          <div class="stat-cell"><span>Boss vaincus</span><strong>${fmt(snap.total_bosses)}</strong></div>
+          <div class="stat-cell"><span>Élites & Mimiques</span><strong>${fmt(snap.total_elites || 0)}</strong></div>
+          <div class="stat-cell"><span>Réactions</span><strong>${fmt(snap.total_reactions || 0)}</strong></div>
+          <div class="stat-cell"><span>Légendaires</span><strong>${fmt(snap.total_legendaries || 0)}</strong></div>
+          <div class="stat-cell"><span>Objets forgés</span><strong>${fmt(snap.total_crafted)}</strong></div>
+          <div class="stat-cell"><span>Sorts lancés</span><strong>${fmt(snap.total_spells_cast)}</strong></div>
+          <div class="stat-cell"><span>Record Faille</span><strong>Ét. ${snap.max_rift_floor || 0}</strong></div>
+        </div>
+      </div>
+
+      <h2 class="section-title"><span>Panoplies (Sets)</span></h2>
+      ${setsHtml}
+
+      <h2 class="section-title"><span>Bestiaire</span></h2>
+      <div class="stat-grid">${bestiaryHtml || '<div class="muted">Explorez pour remplir le bestiaire.</div>'}</div>
+
+      <h2 class="section-title"><span>Sauvegarde</span></h2>
+      <div class="card">
+        <div class="btn-row" style="margin-top:0">
+          <button class="btn btn-primary btn-sm" data-action="export-save" type="button">Exporter</button>
+          <button class="btn btn-sm" data-action="import-save" type="button">Importer</button>
+          <button class="btn btn-danger btn-sm" data-action="reset-save" type="button">Réinitialiser</button>
+        </div>
+      </div>`;
+  }
+
+  // Sous-onglet Talents (défaut)
+  const attrRows = [
+    { id: 0, label: 'FOR', desc: '+4 ATK, +1 DEF', val: snap.attr_str || 0 },
+    { id: 1, label: 'INT', desc: '+4 MAG, +10 PM', val: snap.attr_int || 0 },
+    { id: 2, label: 'AGI', desc: '+1.2% Crit/Vit, +0.6% Esq', val: snap.attr_agi || 0 },
+    { id: 3, label: 'VIT', desc: '+22 PV, +2 DEF', val: snap.attr_vit || 0 },
+  ]
+    .map((a) => `
+      <div class="attr-row">
+        <div>
+          <strong style="color:#ffd447">${a.label} ${a.val}</strong>
+          <div class="card-sub">${a.desc}</div>
+        </div>
+        <div class="attr-btns">
+          <button class="btn btn-primary btn-sm" data-cmd="alloc_attr" data-a="${a.id}" data-b="1" ${(snap.attr_points || 0) < 1 ? 'disabled' : ''}>+1</button>
+          <button class="btn btn-sm" data-cmd="alloc_attr" data-a="${a.id}" data-b="5" ${(snap.attr_points || 0) < 5 ? 'disabled' : ''}>+5</button>
+        </div>
+      </div>`)
+    .join('');
+
+  const talentsHtml = (snap.talents || [])
+    .map((t) => {
+      const bCls = t.branch === 'Acier' ? 'branch-acier' : (t.branch === 'Arcanes' ? 'branch-arcanes' : 'branch-fortune');
+      const canUp = (snap.talent_points || 0) > 0 && t.rank < t.max_rank;
       return `
-        <div class="card">
+        <div class="card" style="padding:8px 10px">
           <div class="card-row">
             <div class="card-main">
-              <div class="card-title">${esc(q.title)}</div>
-              <div class="card-sub">${q.progress} / ${q.goal} • +${fmt(q.reward_gold)} Or, +${fmt(q.reward_xp)} XP</div>
-              <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+              <div class="card-title">${pxIcon('talent', 13)} ${esc(t.name)} <span class="talent-branch-tag ${bCls}">${esc(t.branch)}</span> <span class="badge badge-gold">${t.rank}/${t.max_rank}</span></div>
+              <div class="card-sub">${esc(t.desc)}</div>
             </div>
-            <button class="btn ${done ? 'btn-ok' : ''} btn-sm" data-cmd="claim_quest" data-a="${q.id}" ${!done ? 'disabled' : ''}>
-              ${done ? 'Réclamer' : 'En cours'}
-            </button>
+            <button class="btn btn-primary btn-sm" data-cmd="upgrade_talent" data-a="${t.id}" ${!canUp ? 'disabled' : ''}>+1</button>
           </div>
         </div>`;
     })
     .join('');
 
-  const setsHtml = snap.sets
-    .map((s) => `
-      <div class="card" style="padding:8px 10px">
-        <div class="card-title">${esc(s.name)} <span class="badge ${s.pieces >= 2 ? 'badge-ok' : ''}">${s.pieces}/4</span></div>
-        <div class="card-sub" style="color:${s.pieces >= 2 ? '#8af5a3' : '#c7b195'}">(2) ${esc(s.bonus2)}</div>
-        <div class="card-sub" style="color:${s.pieces >= 4 ? '#ffe059' : '#c7b195'}">(4) ${esc(s.bonus4)}</div>
-      </div>`)
-    .join('');
-
-  const bestiaryHtml = snap.bestiary
-    .filter((b) => b.kills > 0 || b.is_boss)
-    .slice(0, 12)
-    .map((b) => `
-      <div class="stat-cell">
-        <span style="display:inline-flex;align-items:center;gap:4px">${b.is_boss ? pxIcon('crown', 12) : ''}${esc(b.name)}</span>
-        <strong>${fmt(b.kills)}${b.bonus_pct > 0 ? ` (+${b.bonus_pct}%)` : ''}</strong>
-      </div>`)
-    .join('');
-
-  return `
+  return `${subBar}
+    ${telemetryStripHtml(snap)}
     <h2 class="section-title"><span>${esc(snap.hero_name)} — Niv. ${snap.level}</span><span class="muted">${fmt(snap.xp)}/${fmt(snap.xp_next)} XP</span></h2>
     <div class="card">
       <div class="bar-box compact" style="margin-bottom:10px"><div class="bar-fill bar-xp" style="width:${xpPct}%"></div></div>
@@ -608,33 +968,26 @@ function renderHeroTab(snap) {
         <div class="stat-cell"><span>Magie</span><strong>${fmt(st.mag)}</strong></div>
         <div class="stat-cell"><span>Défense</span><strong>${fmt(st.def)}</strong></div>
         <div class="stat-cell"><span>Critique</span><strong>${(st.crit_bps / 100).toFixed(1)}%</strong></div>
+        <div class="stat-cell"><span>Dégâts Crit</span><strong>${((st.crit_dmg_bps || 17500) / 100).toFixed(0)}%</strong></div>
+        <div class="stat-cell"><span>Esquive</span><strong>${((st.dodge_bps || 0) / 100).toFixed(1)}%</strong></div>
         <div class="stat-cell"><span>Vitesse</span><strong>${(st.speed_bps / 100).toFixed(0)}%</strong></div>
         <div class="stat-cell"><span>Vol de vie</span><strong>${(st.lifesteal_bps / 100).toFixed(1)}%</strong></div>
         <div class="stat-cell"><span>Bonus Or</span><strong>${(st.gold_bps / 100).toFixed(0)}%</strong></div>
-        <div class="stat-cell"><span>Bonus Butin</span><strong>${(st.loot_bps / 100).toFixed(0)}%</strong></div>
-      </div>
-      <div class="card-sub" style="margin-top:8px">
-        Monstres : <strong>${fmt(snap.total_kills)}</strong> • Boss : <strong>${fmt(snap.total_bosses)}</strong> • Objets forgés : <strong>${fmt(snap.total_crafted)}</strong> • Sorts : <strong>${fmt(snap.total_spells_cast)}</strong>
+        <div class="stat-cell"><span>Bonus XP</span><strong>${((st.xp_bps || 10000) / 100).toFixed(0)}%</strong></div>
       </div>
     </div>
 
-    <h2 class="section-title"><span>Contrats & Quêtes</span></h2>
-    ${questsHtml}
+    <h2 class="section-title">
+      <span>Attributs (${snap.attr_points || 0} pts)</span>
+      <button class="btn btn-sm" data-cmd="reset_attrs" ${!snap.in_village ? 'disabled' : ''}>Reset</button>
+    </h2>
+    ${attrRows}
 
-    <h2 class="section-title"><span>Panoplies (Sets)</span></h2>
-    ${setsHtml}
-
-    <h2 class="section-title"><span>Bestiaire</span></h2>
-    <div class="stat-grid">${bestiaryHtml || '<div class="muted">Explorez pour remplir le bestiaire.</div>'}</div>
-
-    <h2 class="section-title"><span>Sauvegarde</span></h2>
-    <div class="card">
-      <div class="btn-row" style="margin-top:0">
-        <button class="btn btn-primary btn-sm" data-action="export-save" type="button">Exporter</button>
-        <button class="btn btn-sm" data-action="import-save" type="button">Importer</button>
-        <button class="btn btn-danger btn-sm" data-action="reset-save" type="button">Réinitialiser</button>
-      </div>
-    </div>`;
+    <h2 class="section-title">
+      <span>Arbre de Talents (${snap.talent_points || 0} pts)</span>
+      <button class="btn btn-sm" data-cmd="reset_talents" ${!snap.in_village ? 'disabled' : ''}>Reset</button>
+    </h2>
+    ${talentsHtml}`;
 }
 
 function bindDrawerEvents(container, uiState, actions) {
@@ -650,6 +1003,24 @@ function bindDrawerEvents(container, uiState, actions) {
     });
   });
 
+  container.querySelectorAll('[data-world-sub]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      uiState.worldSub = btn.dataset.worldSub;
+      actions.redrawDrawer();
+    });
+  });
+  container.querySelectorAll('[data-hero-sub]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      uiState.heroSub = btn.dataset.heroSub;
+      actions.redrawDrawer();
+    });
+  });
+  container.querySelectorAll('[data-exp-zone]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      uiState.expZone = Number(btn.dataset.expZone);
+      actions.redrawDrawer();
+    });
+  });
   container.querySelectorAll('[data-forge-sub]').forEach((btn) => {
     btn.addEventListener('click', () => {
       uiState.forgeSub = btn.dataset.forgeSub;

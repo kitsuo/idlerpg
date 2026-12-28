@@ -220,6 +220,10 @@ button, input, select {
 .float-loot { color: #70dcff; font-size: 13px; }
 .float-spell { color: #ffaa3b; font-size: 19px; }
 .float-pet { color: #b5f27c; font-size: 13px; }
+.float-dodge { color: #a6f2ff; font-size: 14px; }
+.float-reaction { color: #ffe359; font-size: 18px; letter-spacing: 0.04em; }
+.float-counter { color: #ff8040; font-size: 22px; letter-spacing: 0.04em; }
+.float-echo { color: #e29eff; font-size: 15px; }
 
 @keyframes floatUp {
   0% { opacity: 0; transform: translate(-50%, -10%) scale(0.9); }
@@ -240,6 +244,55 @@ button, input, select {
   z-index: 5;
 }
 
+.stage-left-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.stage-mini-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.mini-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: rgba(34, 22, 26, 0.90);
+  border: 2px solid #755032;
+  color: #ffe7ad;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mini-pill.off {
+  border-color: #eb5b3d;
+  color: #ffbfa6;
+  background: rgba(66, 23, 21, 0.92);
+}
+
+.mini-pill.def {
+  border-color: #4ccfff;
+  color: #b8f1ff;
+  background: rgba(20, 44, 64, 0.92);
+}
+
+.streak-pill {
+  cursor: default;
+  border-color: #ffae36;
+  color: #ffe366;
+  background: rgba(58, 32, 16, 0.92);
+}
+
 .zone-chip {
   pointer-events: auto;
   padding: 4px 9px;
@@ -250,6 +303,11 @@ button, input, select {
   font-size: 11.5px;
   font-weight: 700;
   color: var(--text);
+}
+
+.zone-chip.in-rift {
+  border-color: #d65cff;
+  background: rgba(36, 12, 54, 0.92);
 }
 
 .zone-chip strong {
@@ -269,6 +327,57 @@ button, input, select {
 
 .monster-bar-wrap.is-boss {
   border-color: #ff7a2e;
+}
+
+.monster-bar-wrap.is-elite {
+  border-color: #ff4f78;
+}
+
+.monster-bar-wrap.is-mimic {
+  border-color: #ffe047;
+}
+
+.variant-sub {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #ffe066;
+  margin-bottom: 3px;
+}
+
+.boss-charge-wrap {
+  position: relative;
+  height: 13px;
+  margin-top: 3px;
+  border-radius: 2px;
+  background: #2b0f14;
+  border: 2px solid #ff4f38;
+  overflow: hidden;
+  animation: chargePulse 0.45s steps(2, end) infinite;
+}
+
+.boss-charge-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #ffaa2b;
+}
+
+.boss-charge-txt {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-size: 8.5px;
+  font-weight: 900;
+  color: #fffbe0;
+  text-shadow: 0 1px 0 #18090c;
+  letter-spacing: 0.02em;
+}
+
+@keyframes chargePulse {
+  0%, 100% { border-color: #ff4f38; }
+  50% { border-color: #ffe359; }
 }
 
 .monster-name-row {
@@ -943,6 +1052,138 @@ button, input, select {
   font-size: 26px;
   color: var(--gold);
   letter-spacing: 0.08em;
+}
+
+.badge-hot { background: #4a2315; border-color: #ff8e2b; color: #ffd473; }
+.badge-rift { background: #2d1245; border-color: #cf5cff; color: #f2bdff; }
+.badge-mw { background: #473214; border-color: #ffe059; color: #fff0a1; }
+.badge-gem { background: #3d183b; border-color: #f06ee3; color: #ffbdf8; }
+
+.delta-up { color: #6ef08f; font-weight: 800; font-size: 11px; }
+.delta-down { color: #ff867d; font-weight: 800; font-size: 11px; }
+.delta-eq { color: #c7b195; font-weight: 700; font-size: 11px; }
+
+.telemetry-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.tel-cell {
+  background: #1a1214;
+  border: 2px solid #4a352c;
+  border-radius: var(--radius-sm);
+  padding: 5px 6px;
+  text-align: center;
+}
+
+.tel-label {
+  display: block;
+  font-size: 9.5px;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.tel-val {
+  display: block;
+  font-size: 12px;
+  color: var(--gold);
+  font-weight: 900;
+}
+
+.stance-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.stance-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--border);
+  background: #1f1618;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.stance-btn.active {
+  background: #3d2b20;
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.rift-card {
+  border-color: #b64ff5;
+  background: #271536;
+}
+
+.card-hot {
+  border-color: #ff9c33;
+  background: #36221a;
+}
+
+.pity-bar-wrap {
+  margin-top: 6px;
+}
+
+.gem-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.synergy-box {
+  background: #1e1726;
+  border-color: #6d479c;
+}
+
+.attr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  background: #1a1214;
+  border: 2px solid #45312a;
+  border-radius: var(--radius-sm);
+  margin-bottom: 5px;
+}
+
+.attr-row .attr-btns {
+  display: flex;
+  gap: 4px;
+}
+
+.talent-branch-tag {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 2px;
+  border: 1px solid #593e32;
+}
+
+.branch-acier { background: #3d1c1c; color: #ffaba6; border-color: #b84b44; }
+.branch-arcanes { background: #192d47; color: #9cd4ff; border-color: #4287c7; }
+.branch-fortune { background: #3b2d14; color: #ffe075; border-color: #c99238; }
+
+.ach-unlocked {
+  border-color: #e8be3e;
+  background: #332717;
+}
+
+.shop-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 /* ── Desktop Split Layout ── */

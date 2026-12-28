@@ -111,6 +111,22 @@ const BIOMES = [
   },
 ];
 
+// Vibrant indigo-crimson Faille des Anciens (Infinite Rift) biome palette
+const RIFT_BIOME = {
+  sky: ['#140926', '#2e104d', '#6e1d5c', '#c9385f'],
+  cloud: '#ff7fb8',
+  cloudShade: '#692161',
+  hillFar: '#28103d',
+  hillNear: '#421754',
+  grassTop: '#9c40ff',
+  grassMid: '#481b66',
+  grassDeep: '#1d0b2b',
+  pathTop: '#d15cff',
+  pathMid: '#6d2a8a',
+  pathDark: '#2e1142',
+  ambient: 'rift',
+};
+
 // 4x4 Bayer threshold matrix (values 0..15) for crisp retro sky dithering
 const BAYER4 = [
   0, 8, 2, 10,
@@ -388,6 +404,42 @@ export function createPixelRenderer(canvas, floatLayer, onTapScene) {
       case 19: // TOAST
         if (ev.label) spawnFloatingText(ev.label, 'loot', 50, 30);
         break;
+      case 20: // DODGE
+        spawnBurst(heroX, groundY - 16, 8, ['#b8f5ff', '#ffffff'], 36, 2, 10);
+        spawnFloatingText(ev.label || 'Esquive !', 'dodge', 29, 38);
+        break;
+      case 21: // REACTION
+        screenFlash = 0.28;
+        screenFlashColor = '#ffd45e';
+        spawnBurst(monsterX, groundY - 20, 26, ['#ff7b24', '#4ce0ff', '#ffe359', '#ffffff'], 68, 3, 24);
+        spawnFloatingText(ev.label || 'RÉACTION !', 'reaction', 58, 36);
+        break;
+      case 22: // COUNTER
+        screenFlash = 0.35;
+        screenFlashColor = '#ffe994';
+        spawnBurst(monsterX, groundY - 22, 28, ['#ffe359', '#ffffff', '#ff5733'], 74, 3, 20);
+        spawnFloatingText(ev.label || 'CONTRÉ !', 'counter', 52, 36);
+        break;
+      case 23: // ECHO
+        spawnBurst(monsterX, groundY - 18, 16, ['#c46bff', '#4ce0ff', '#ffffff'], 52, 2, 16);
+        spawnFloatingText(ev.label || 'ÉCHO !', 'echo', 66, 38);
+        break;
+      case 24: // ELITE_SPAWN
+        spawnBurst(monsterX, groundY - 20, 22, ev.color_id === 2 ? ['#ffe047', '#ffffff', '#ff9e24'] : ['#ff4d6d', '#ffe047', '#ffffff'], 56, 2, 32);
+        if (ev.label) spawnFloatingText(ev.label, ev.color_id === 2 ? 'gold' : 'crit', 52, 38);
+        break;
+      case 25: // MASTERWORK
+        screenFlash = 0.4;
+        screenFlashColor = '#fff0a8';
+        spawnBurst(Math.round(buf.width * 0.2), groundY - 18, 32, ['#ffe047', '#ffffff', '#ff7b24', '#4ce0ff'], 64, 3, 28);
+        if (ev.label) spawnFloatingText(ev.label, 'reaction', 50, 36);
+        break;
+      case 26: // ACHIEVEMENT
+        screenFlash = 0.32;
+        screenFlashColor = '#fff2a6';
+        spawnBurst(Math.round(buf.width * 0.5), groundY - 30, 34, ['#ffe359', '#4ce0ff', '#ffffff'], 62, 2, 18);
+        if (ev.label) spawnFloatingText(ev.label, 'gold', 50, 34);
+        break;
       default:
         break;
     }
@@ -454,16 +506,25 @@ export function createPixelRenderer(canvas, floatLayer, onTapScene) {
       } else if (type === 'mist') {
         bctx.fillStyle = 'rgba(205, 240, 247, 0.30)';
         bctx.fillRect(Math.round(a.x), Math.round(a.y), 10, 2);
+      } else if (type === 'rift') {
+        bctx.fillStyle = i % 3 === 0 ? '#ff69b4' : (i % 3 === 1 ? '#b76bff' : '#ffe359');
+        bctx.fillRect(Math.round(a.x), Math.round(a.y), 2, 2);
       }
     }
   }
 
   function drawBackground(zoneId, vw, vh, groundY, timeSec, st) {
-    const pal = BIOMES[zoneId] || BIOMES[0];
+    const pal = st.inRift ? RIFT_BIOME : (BIOMES[zoneId] || BIOMES[0]);
     drawDitheredSky(bctx, vw, groundY, pal.sky);
 
-    // Sun or Moon
-    if (zoneId === 4) {
+    // Sun or Moon or Rift Vortex
+    if (st.inRift) {
+      const rx = vw * 0.5 + parallax * 0.12;
+      const ry = groundY * 0.42;
+      drawPixelRing(bctx, rx, ry, 24 + Math.sin(timeSec * 3) * 2, 3, '#c84dff');
+      drawPixelRing(bctx, rx, ry, 16 + Math.cos(timeSec * 4) * 2, 2, '#ff4f9e');
+      drawPixelCircle(bctx, rx, ry, 8, '#ffe6fa');
+    } else if (zoneId === 4) {
       drawPixelCircle(bctx, vw * 0.78 + parallax * 0.15, groundY * 0.28, 12, '#eefcff');
       drawPixelCircle(bctx, vw * 0.78 + 4 + parallax * 0.15, groundY * 0.28 - 2, 10, pal.sky[1]);
     } else if (zoneId === 5) {
@@ -675,6 +736,13 @@ export function createPixelRenderer(canvas, floatLayer, onTapScene) {
     // Grounded hero shadow
     drawEllipseShadow(bctx, hx, hy + 1, 14, 4);
 
+    // Stance aura ring
+    if (st.stance === 1) {
+      drawPixelRing(bctx, hx, hy + 1, 15, 1, 'rgba(255, 90, 54, 0.75)');
+    } else if (st.stance === 2) {
+      drawPixelRing(bctx, hx, hy + 1, 15, 1, 'rgba(82, 217, 255, 0.78)');
+    }
+
     // Fury aura under feet
     if (st.furyActive) {
       drawPixelRing(bctx, hx, hy + 1, 16 + (Math.floor(timeSec * 10) % 2), 2, '#ff6a1f');
@@ -735,10 +803,40 @@ export function createPixelRenderer(canvas, floatLayer, onTapScene) {
 
     drawEllipseShadow(bctx, mx, my + 1, boss ? 26 : 15, boss ? 6 : 4);
 
+    // Elite / Mimic / Boss Charge auras
+    if (st.monsterVariant === 1) {
+      const pulse = Math.floor(timeSec * 6) % 2;
+      drawPixelRing(bctx, mx, my - 18, 22 + pulse, 2, 'rgba(255, 77, 109, 0.85)');
+      drawPixelRing(bctx, mx, my - 18, 25 + pulse, 1, 'rgba(255, 214, 71, 0.65)');
+    } else if (st.monsterVariant === 2) {
+      const pulse = Math.floor(timeSec * 8) % 2;
+      drawPixelRing(bctx, mx, my - 16, 20 + pulse, 2, '#ffe047');
+      for (let i = 0; i < 4; i++) {
+        const a = timeSec * 5 + (i * Math.PI) / 2;
+        bctx.fillStyle = '#fff9c4';
+        bctx.fillRect(Math.round(mx + Math.cos(a) * 22), Math.round(my - 16 + Math.sin(a) * 14), 2, 2);
+      }
+    }
+
+    if (st.bossChargePct > 0.01) {
+      const cr = 18 + Math.round(st.bossChargePct * 18);
+      drawPixelRing(bctx, mx, my - 24, cr, 3, (Math.floor(timeSec * 14) % 2 === 0) ? '#ff4433' : '#ffe359');
+    }
+
     const img = flash ? spr.flash : spr.canvas;
     const dw = spr.w * scale;
     const dh = spr.h * scale;
     bctx.drawImage(img, Math.round(mx - dw / 2), Math.round(my - dh), dw, dh);
+
+    if (st.bossChargePct > 0.01) {
+      // Flashing pixel "!" warning sign above boss
+      const wy = Math.round(my - dh - 16 + Math.sin(timeSec * 18) * 2);
+      bctx.fillStyle = OUTLINE;
+      bctx.fillRect(mx - 4, wy - 1, 9, 13);
+      bctx.fillStyle = (Math.floor(timeSec * 12) % 2 === 0) ? '#ff4433' : '#ffe359';
+      bctx.fillRect(mx - 2, wy + 1, 5, 6);
+      bctx.fillRect(mx - 2, wy + 8, 5, 3);
+    }
 
     // Status overlays
     if (st.monsterSlow) {
@@ -968,6 +1066,11 @@ export function createPixelRenderer(canvas, floatLayer, onTapScene) {
       shakeSec: arr[29],
       comboCount: Math.round(arr[30]),
       furyActive: arr[31] > 0.5,
+      monsterVariant: Math.round(arr[36] || 0),
+      bossChargePct: arr[37] || 0,
+      inRift: (arr[38] || 0) > 0.5,
+      stance: Math.round(arr[39] || 0),
+      killStreak: Math.round(arr[40] || 0),
     };
   }
 
@@ -978,7 +1081,7 @@ export function createPixelRenderer(canvas, floatLayer, onTapScene) {
 
     const anchors = currentAnchors();
     const { vw, vh, groundY } = anchors;
-    const pal = BIOMES[st.zoneId] || BIOMES[0];
+    const pal = st.inRift ? RIFT_BIOME : (BIOMES[st.zoneId] || BIOMES[0]);
 
     bctx.imageSmoothingEnabled = false;
     drawBackground(st.zoneId, vw, vh, groundY, st.time, st);
